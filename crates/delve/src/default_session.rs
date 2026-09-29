@@ -22,13 +22,39 @@ pub fn stale_delve_session_warning(env_value: &str) -> String {
     )
 }
 
-/// Serializes tests that set or clear [`DELVE_SESSION_ENV`] (process-global).
+/// Serializes tests that mutate process-global `DELVE_SESSION`.
 #[cfg(test)]
-pub(crate) fn test_env_session_lock() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-    LOCK.get_or_init(|| std::sync::Mutex::new(()))
-        .lock()
-        .expect("DELVE_SESSION test lock")
+pub fn test_env_lock() -> TestEnvLock {
+    TestEnvLock::acquire()
+}
+
+#[cfg(test)]
+static DELVE_SESSION_ENV_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub struct TestEnvLock {
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl TestEnvLock {
+    fn acquire() -> Self {
+        Self {
+            _guard: DELVE_SESSION_ENV_TEST_LOCK
+                .lock()
+                .expect("DELVE_SESSION env test lock"),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestEnvLock {
+    fn drop(&mut self) {
+        // SAFETY: tests hold the env lock; no other test reads `DELVE_SESSION` concurrently.
+        unsafe {
+            std::env::remove_var(DELVE_SESSION_ENV);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -45,7 +71,7 @@ mod tests {
 
     #[test]
     fn env_session_trimmed_and_empty_ignored() {
-        let _guard = test_env_session_lock();
+        let _lock = test_env_lock();
         unsafe {
             std::env::set_var(DELVE_SESSION_ENV, "  01JTRIMMED  ");
         }
@@ -55,9 +81,5 @@ mod tests {
             std::env::set_var(DELVE_SESSION_ENV, "   ");
         }
         assert!(read_env_session().is_none());
-
-        unsafe {
-            std::env::remove_var(DELVE_SESSION_ENV);
-        }
     }
 }
