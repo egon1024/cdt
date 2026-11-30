@@ -35,3 +35,12 @@ IP frames without Ethernet — decode tries `from_ip` when `from_ethernet` fails
 ```zsh
 cargo test -p flux
 ```
+
+## Replay benchmark
+
+```zsh
+make bench-flux
+make bench-flux BENCH_ARGS="--packets 500000 --runs 5"
+```
+
+Builds release `flux`, writes a deterministic synthetic capture (query/response pairs from 1024 clients to 4 servers over 60 seconds, about 5% NXDOMAIN), and reports median replay time and packets per second for the default options, a lean flow configuration, many views, and a filtered run. `--pcap PATH` reuses (or creates and keeps) a capture; `--keep` keeps the generated one.

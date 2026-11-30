@@ -7,13 +7,14 @@
 # make fmt       — apply rustfmt (fix formatting)
 # make build     — cargo build --workspace
 # make check     — cargo check --workspace --all-targets
+# make bench-flux — flux replay throughput on a synthetic capture (BENCH_ARGS="--packets N")
 #
 
 CARGO ?= cargo
 CLIPPY_FLAGS := --workspace --all-targets -- -D warnings
 VERSION ?= $(shell python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("cdt-manifest.toml").read_text())["bundle"]["version"])')
 
-.PHONY: help test fmt fmt-check clippy unit build check version release-artifacts verify-release-artifacts script-test
+.PHONY: help test fmt fmt-check clippy unit build check bench-flux version release-artifacts verify-release-artifacts script-test
 
 help:
 	@echo "cdt Makefile targets:"
@@ -24,6 +25,7 @@ help:
 	@echo "  make unit       Run cargo test --workspace"
 	@echo "  make build      Build all workspace crates"
 	@echo "  make check      Run cargo check --workspace --all-targets"
+	@echo "  make bench-flux Time flux replay on a synthetic capture (BENCH_ARGS=\"--packets 120000 --runs 3\")"
 	@echo "  make version    Show CDT bundle manifest"
 	@echo "  make release-artifacts  Build local .deb/tarballs (VERSION=0.1.0)"
 	@echo "  make verify-release-artifacts  Verify build outputs and SHA256SUMS"
@@ -51,6 +53,10 @@ build:
 
 check:
 	$(CARGO) check --workspace --all-targets
+
+bench-flux:
+	$(CARGO) build --release -p flux --bin flux --example flux-bench
+	$(CARGO) run --release -q -p flux --example flux-bench -- $(BENCH_ARGS)
 
 version:
 	@python3 .github/scripts/cdt-versions.py show
