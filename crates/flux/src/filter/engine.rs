@@ -287,15 +287,18 @@ fn eval_field(
 }
 
 fn eval_qname(cond: &FieldCond, qname: &str) -> bool {
-    let qlower = qname.trim_end_matches('.').to_ascii_lowercase();
+    let q = qname.trim_end_matches('.');
     match cond.op {
-        CompareOp::Regex => cond.regex.as_ref().is_some_and(|re| re.is_match(&qlower)),
-        CompareOp::Suffix => cond.values.iter().any(|v| {
-            let s = v.trim_start_matches('.').to_ascii_lowercase();
-            qlower == s || qlower.ends_with(&format!(".{s}"))
-        }),
+        CompareOp::Regex => cond
+            .regex
+            .as_ref()
+            .is_some_and(|re| re.is_match(&q.to_ascii_lowercase())),
+        CompareOp::Suffix => cond
+            .values
+            .iter()
+            .any(|v| qname_has_suffix(q, v.trim_start_matches('.'))),
         CompareOp::Ne | CompareOp::Eq | CompareOp::Set => {
-            let matches = cond.values.iter().any(|v| qlower == v.to_ascii_lowercase());
+            let matches = cond.values.iter().any(|v| q.eq_ignore_ascii_case(v));
             match cond.op {
                 CompareOp::Ne => !matches,
                 _ => matches,
@@ -303,6 +306,17 @@ fn eval_qname(cond: &FieldCond, qname: &str) -> bool {
         }
         CompareOp::Gt | CompareOp::Lt => false,
     }
+}
+
+/// `q` equals `suffix` or ends with `.suffix`, ASCII case-insensitively.
+fn qname_has_suffix(q: &str, suffix: &str) -> bool {
+    let (q, s) = (q.as_bytes(), suffix.as_bytes());
+    if q.len() == s.len() {
+        return q.eq_ignore_ascii_case(s);
+    }
+    q.len() > s.len()
+        && q[q.len() - s.len() - 1] == b'.'
+        && q[q.len() - s.len()..].eq_ignore_ascii_case(s)
 }
 
 fn eval_rcode(cond: &FieldCond, code: u8) -> bool {

@@ -11,7 +11,12 @@ pub struct OverlapTracker {
 
 impl OverlapTracker {
     pub fn observe(&mut self, fp: u64, iface: &str) {
-        *self.iface_totals.entry(iface.to_string()).or_insert(0) += 1;
+        match self.iface_totals.get_mut(iface) {
+            Some(n) => *n += 1,
+            None => {
+                self.iface_totals.insert(iface.to_string(), 1);
+            }
+        }
         let in_bucket = (fp & ((1u64 << SAMPLE_SHIFT) - 1)) == 0;
         let seen_other_iface = self
             .samples
@@ -22,10 +27,10 @@ impl OverlapTracker {
             return;
         }
         self.sample_in = self.sample_in.saturating_add(1);
-        self.samples
-            .entry(fp)
-            .or_default()
-            .insert(iface.to_string());
+        let seen = self.samples.entry(fp).or_default();
+        if !seen.contains(iface) {
+            seen.insert(iface.to_string());
+        }
     }
 
     /// Pairwise overlap as percentage of sampled packets seen on both interfaces (Jaccard).
