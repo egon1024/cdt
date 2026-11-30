@@ -3,7 +3,9 @@ use std::net::Ipv4Addr;
 
 use dns_core::edns::ede_meaning;
 
-use crate::filter::{CompiledFilter, EvalContext, FilterPredicate, MatchStats, record_matches_qr};
+use crate::filter::{
+    CompiledFilter, EvalContext, FilterPredicate, MatchStats, evaluate_predicate, record_matches_qr,
+};
 use crate::flow::LatencyKeyStats;
 use crate::options::ViewId;
 use crate::parse::ede_entries;
@@ -148,9 +150,25 @@ pub fn build_counts_filtered_with_qname(
 ) -> (ViewCounts, MatchStats) {
     let mut c = ViewCounts::default();
     let mut matched = 0u64;
-    let total = records.len() as u64;
+    let mut total = 0u64;
     let qr = filter.header.qr;
+    let unanswered_population = filter.selects_unanswered();
     for r in records {
+        // Synthetic unanswered records describe a query that was already counted when it was
+        // captured, so they feed the latency views' unanswered columns (regardless of the
+        // query/response selection) and only count as rows when the filter asks for them.
+        if r.unanswered {
+            if !evaluate_predicate(&filter.root, r, arena, ctx) {
+                continue;
+            }
+            accumulate_unanswered(&mut c, r);
+            if unanswered_population && record_matches_qr(r, qr) {
+                matched += 1;
+                accumulate_record(&mut c, r, arena, false, smart_qname);
+            }
+            continue;
+        }
+        total += 1;
         if !record_matches_qr(r, qr) {
             continue;
         }
@@ -236,14 +254,6 @@ fn accumulate_record(
             *c.src_x_qname.entry((level, src_label, label)).or_insert(0) += 1;
         }
     }
-    if r.unanswered {
-        let dst = format_ip(r.responder_ip());
-        let src = format_ip(r.initiator_ip());
-        c.latency_dst.entry(dst.clone()).or_default().unanswered += 1;
-        c.latency_src.entry(src).or_default().unanswered += 1;
-        let qt = crate::qtype::qtype_label(r.qtype);
-        c.latency_qtype.entry(qt).or_default().unanswered += 1;
-    }
     if r.qr && r.paired && r.latency_ms > 0 {
         let dst = format_ip(r.responder_ip());
         let src = format_ip(r.initiator_ip());
@@ -280,6 +290,15 @@ fn accumulate_record(
             }
         }
     }
+}
+
+fn accumulate_unanswered(c: &mut ViewCounts, r: &ObservationRecord) {
+    let dst = format_ip(r.responder_ip());
+    let src = format_ip(r.initiator_ip());
+    c.latency_dst.entry(dst).or_default().unanswered += 1;
+    c.latency_src.entry(src).or_default().unanswered += 1;
+    let qt = crate::qtype::qtype_label(r.qtype);
+    c.latency_qtype.entry(qt).or_default().unanswered += 1;
 }
 
 pub fn rows_for_view(counts: &ViewCounts, view: ViewId, show_no_ede: bool) -> Vec<(String, u64)> {

@@ -96,8 +96,10 @@ impl Aggregator {
     }
 
     pub fn ingest(&mut self, parsed: ParsedObservation) {
-        self.counters.packets += 1;
         let mut rec = parsed.record;
+        if !rec.unanswered {
+            self.counters.packets += 1;
+        }
         let sec = rec.slice_sec;
         self.now_sec = self.now_sec.max(sec);
         let id = SliceId(sec);

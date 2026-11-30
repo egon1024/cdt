@@ -167,6 +167,30 @@ pub fn build_compiled(
     }
 }
 
+impl CompiledFilter {
+    /// True when the filter only admits unanswered observations, i.e. the operator asked for
+    /// the unanswered population (`+unanswered`, `+preset=unanswered`).
+    pub fn selects_unanswered(&self) -> bool {
+        predicate_requires_unanswered(&self.root)
+    }
+}
+
+/// Conservative: false whenever the tree does not obviously require `unanswered=true`.
+pub fn predicate_requires_unanswered(pred: &Predicate) -> bool {
+    match pred {
+        Predicate::All(children) => children.iter().any(predicate_requires_unanswered),
+        Predicate::Any(children) => {
+            !children.is_empty() && children.iter().all(predicate_requires_unanswered)
+        }
+        Predicate::Field(cond) if cond.field == FieldId::Unanswered => {
+            let admits = |v: bool| eval_bool(cond, v) != cond.negate;
+            admits(true) && !admits(false)
+        }
+        Predicate::Preset(kind) => *kind == super::presets::PresetKind::Unanswered,
+        Predicate::Not(_) | Predicate::True | Predicate::Field(_) => false,
+    }
+}
+
 pub fn effective_qr(requested: Option<QrSelection>, auto_response: bool) -> QrSelection {
     match requested {
         Some(q) => q,
@@ -443,6 +467,39 @@ pub fn is_unknown_tld(qname: &str, known: &[String]) -> bool {
 mod tests {
     use super::*;
     use crate::parse::{DnsFlags, EdnsSummary, QnameHash, TransportProto};
+
+    fn unanswered_cond(negate: bool, values: &[&str]) -> Predicate {
+        Predicate::Field(FieldCond {
+            field: FieldId::Unanswered,
+            negate,
+            op: CompareOp::Eq,
+            values: values.iter().map(|v| v.to_string()).collect(),
+            regex: None,
+        })
+    }
+
+    #[test]
+    fn selects_unanswered_detection() {
+        use super::super::presets::PresetKind;
+        assert!(predicate_requires_unanswered(&unanswered_cond(false, &[])));
+        assert!(predicate_requires_unanswered(&Predicate::Preset(
+            PresetKind::Unanswered
+        )));
+        assert!(predicate_requires_unanswered(&Predicate::All(vec![
+            Predicate::True,
+            unanswered_cond(false, &["true"]),
+        ])));
+        assert!(!predicate_requires_unanswered(&unanswered_cond(true, &[])));
+        assert!(!predicate_requires_unanswered(&unanswered_cond(
+            false,
+            &["false"]
+        )));
+        assert!(!predicate_requires_unanswered(&Predicate::Any(vec![
+            unanswered_cond(false, &[]),
+            Predicate::True,
+        ])));
+        assert!(!predicate_requires_unanswered(&Predicate::True));
+    }
 
     fn sample_record(qr: bool, qname: &str) -> ObservationRecord {
         ObservationRecord {
