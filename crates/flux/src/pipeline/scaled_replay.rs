@@ -320,10 +320,7 @@ fn apply_shrink_overload(
         overload.compacted_slices = overload.compacted_slices.saturating_add(1);
         let ids: Vec<_> = agg.slices.keys().copied().collect();
         if let Some(oldest) = ids.into_iter().min_by_key(|id| id.0) {
-            if let Some(slice) = agg.slices.get_mut(&oldest) {
-                slice.records.clear();
-                slice.arena.clear();
-            }
+            agg.clear_slice_records(oldest);
         }
         return;
     }

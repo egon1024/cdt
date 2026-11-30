@@ -41,6 +41,7 @@ pub struct Aggregator {
     pub eval_ctx: EvalContext,
     pub filter_generation: u64,
     pub smart_qname_labels: bool,
+    stored_records: usize,
 }
 
 impl Aggregator {
@@ -66,6 +67,7 @@ impl Aggregator {
             eval_ctx,
             filter_generation: 1,
             smart_qname_labels: false,
+            stored_records: 0,
         }
     }
 
@@ -118,11 +120,13 @@ impl Aggregator {
                 LatePolicy::Drop => return,
                 LatePolicy::Correct => {
                     slice.records.push(rec);
+                    self.stored_records += 1;
                     return;
                 }
             }
         }
         slice.records.push(rec);
+        self.stored_records += 1;
     }
 
     pub fn tick(&mut self, current_sec: u64) {
@@ -166,6 +170,7 @@ impl Aggregator {
             .collect();
         for id in expired {
             if let Some(slice) = self.slices.remove(&id) {
+                self.stored_records -= slice.records.len();
                 let partial = build_counts_from_slice_filtered(
                     &slice,
                     &self.filter,
@@ -221,8 +226,19 @@ impl Aggregator {
         }
     }
 
+    /// Records held across live slices, maintained incrementally so per-packet callers
+    /// (memory accounting) stay O(1) regardless of how many slices are live.
     pub fn record_count(&self) -> usize {
-        self.slices.values().map(|s| s.records.len()).sum()
+        self.stored_records
+    }
+
+    /// Drop a slice's records and arena while keeping the slice itself (compact overload).
+    pub fn clear_slice_records(&mut self, id: SliceId) {
+        if let Some(slice) = self.slices.get_mut(&id) {
+            self.stored_records -= slice.records.len();
+            slice.records.clear();
+            slice.arena.clear();
+        }
     }
 
     pub fn all_records(&self) -> Vec<ObservationRecord> {
@@ -353,5 +369,65 @@ mod tests {
         );
         agg.set_filter(only_ok, EvalContext::default());
         assert_eq!(agg.total_in_window, 1);
+    }
+
+    fn summed_records(agg: &Aggregator) -> usize {
+        agg.slices.values().map(|s| s.records.len()).sum()
+    }
+
+    #[test]
+    fn record_count_tracks_ingest_expiry_and_compaction() {
+        let filter = build_compiled(Predicate::True, "", QrSelection::Both);
+        let mut agg = Aggregator::new(
+            WindowMode::Seconds(5),
+            Duration::from_millis(1),
+            LatePolicy::Correct,
+            filter,
+            EvalContext::default(),
+        );
+        for sec in 10..20 {
+            agg.ingest(sample_rec(sec));
+            agg.ingest(sample_rec(sec));
+        }
+        assert_eq!(agg.record_count(), 20);
+        agg.tick(20);
+        // Late record into a sealed slice is still stored under LatePolicy::Correct.
+        agg.ingest(sample_rec(16));
+        assert_eq!(agg.record_count(), summed_records(&agg));
+        agg.clear_slice_records(SliceId(19));
+        assert_eq!(agg.record_count(), summed_records(&agg));
+        agg.catch_up_stall(40);
+        assert_eq!(agg.record_count(), 0);
+        assert_eq!(summed_records(&agg), 0);
+    }
+
+    /// Replay calls `record_count` after every packet with every slice still live, so it must
+    /// not walk the slices (4x records ≈ 4x time; a per-call walk ≈ 16x).
+    #[test]
+    fn record_count_cost_independent_of_live_slices() {
+        fn run(n: u64) -> std::time::Duration {
+            let mut agg = Aggregator::new(
+                WindowMode::All,
+                Duration::from_millis(1),
+                LatePolicy::Correct,
+                build_compiled(Predicate::True, "", QrSelection::Both),
+                EvalContext::default(),
+            );
+            let recs: Vec<_> = (0..n).map(sample_rec).collect();
+            let start = std::time::Instant::now();
+            let mut total = 0usize;
+            for rec in recs {
+                agg.ingest(rec);
+                total = total.wrapping_add(agg.record_count());
+            }
+            assert!(total > 0);
+            start.elapsed()
+        }
+        let small = run(5_000).max(std::time::Duration::from_millis(1));
+        let large = run(20_000);
+        assert!(
+            large < small * 10,
+            "20k ingests took {large:?} vs {small:?} for 5k"
+        );
     }
 }
