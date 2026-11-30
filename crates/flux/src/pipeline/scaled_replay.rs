@@ -300,8 +300,7 @@ fn finalize_replay_clock(
 fn account_memory(mem: &mut MemoryCounters, workers: &ParseWorkerPool, agg: &Aggregator) {
     workers.account_memory(mem);
     mem.record_bytes = agg
-        .all_records()
-        .len()
+        .record_count()
         .saturating_mul(std::mem::size_of::<crate::parse::ObservationRecord>());
 }
 

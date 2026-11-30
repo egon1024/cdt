@@ -219,6 +219,10 @@ impl Aggregator {
         }
     }
 
+    pub fn record_count(&self) -> usize {
+        self.slices.values().map(|s| s.records.len()).sum()
+    }
+
     pub fn all_records(&self) -> Vec<ObservationRecord> {
         let mut v: Vec<ObservationRecord> = self
             .slices
