@@ -21,7 +21,7 @@ pub struct DnsMessageReady {
     pub ip_fragmented: bool,
     pub timestamp_secs: u64,
     pub timestamp_subsec_ns: u32,
-    pub iface: String,
+    pub iface: crate::capture::IfaceName,
 }
 
 pub struct FlowStage {
@@ -223,7 +223,7 @@ fn to_ready(
         ip_fragmented: l3.is_fragment || fragment_count > 1,
         timestamp_secs: pkt.timestamp_secs,
         timestamp_subsec_ns: pkt.timestamp_subsec_ns,
-        iface: pkt.iface.clone(),
+        iface: pkt.iface,
     }
 }
 
@@ -234,7 +234,7 @@ pub fn parse_flow_message(
     let mut parsed = parse_dns_payload_with_transport(
         &ready.decoded,
         ready.timestamp_secs,
-        &ready.iface,
+        ready.iface,
         ready.transport,
         ports,
     );

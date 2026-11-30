@@ -9,29 +9,161 @@ use crate::filter::{
 use crate::flow::LatencyKeyStats;
 use crate::options::ViewId;
 use crate::parse::ede_entries;
-use crate::parse::{ObservationRecord, TransportProto, qname_group_label};
+use crate::parse::{DnsName, ObservationRecord, TransportProto, qname_group_key};
 use crate::window::TimeSlice;
+
+pub type FastMap<K, V> = HashMap<K, V, ahash::RandomState>;
 
 #[derive(Debug, Default, Clone)]
 pub struct ViewCounts {
-    pub sources: HashMap<String, u64>,
-    pub destinations: HashMap<String, u64>,
-    pub qtypes: HashMap<u16, u64>,
-    pub rcodes: HashMap<u8, u64>,
-    pub opcodes: HashMap<u8, u64>,
-    pub qname_levels: HashMap<(u8, String), u64>,
-    pub src_x_qname: HashMap<(u8, String, String), u64>,
-    pub ede: HashMap<String, u64>,
-    pub src_x_ede: HashMap<(String, String), u64>,
-    pub interfaces: HashMap<String, u64>,
-    pub vlans: HashMap<String, u64>,
-    pub transports: HashMap<String, u64>,
+    pub sources: FastMap<String, u64>,
+    pub destinations: FastMap<String, u64>,
+    pub qtypes: FastMap<u16, u64>,
+    pub rcodes: FastMap<u8, u64>,
+    pub opcodes: FastMap<u8, u64>,
+    pub qname_levels: FastMap<(u8, String), u64>,
+    pub src_x_qname: FastMap<(u8, String, String), u64>,
+    pub ede: FastMap<String, u64>,
+    pub src_x_ede: FastMap<(String, String), u64>,
+    pub interfaces: FastMap<String, u64>,
+    pub vlans: FastMap<String, u64>,
+    pub transports: FastMap<String, u64>,
     pub malformed: u64,
     pub responses_with_ede: u64,
     pub responses_total: u64,
-    pub latency_dst: HashMap<String, LatencyKeyStats>,
-    pub latency_src: HashMap<String, LatencyKeyStats>,
-    pub latency_qtype: HashMap<String, LatencyKeyStats>,
+    pub latency_dst: FastMap<String, LatencyKeyStats>,
+    pub latency_src: FastMap<String, LatencyKeyStats>,
+    pub latency_qtype: FastMap<String, LatencyKeyStats>,
+}
+
+/// IP address bytes as a map key; formatted only when a slice's counts become `ViewCounts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct IpKey {
+    len: u8,
+    bytes: [u8; 16],
+}
+
+impl IpKey {
+    fn new(bytes: [u8; 16], len: u8) -> Self {
+        Self { len, bytes }
+    }
+
+    fn from_slice(ip: &[u8]) -> Self {
+        let mut bytes = [0u8; 16];
+        let len = ip.len().min(16);
+        bytes[..len].copy_from_slice(&ip[..len]);
+        Self {
+            len: len as u8,
+            bytes,
+        }
+    }
+
+    fn label(&self) -> String {
+        format_ip(&self.bytes[..self.len as usize])
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum EdeKey {
+    Meaning(u16),
+    Extra(u16, String),
+}
+
+/// Per-slice counts keyed by compact, mostly `Copy` keys so that counting a message does not
+/// allocate; converted to string-keyed [`ViewCounts`] once per distinct key per slice.
+#[derive(Default)]
+struct KeyedCounts {
+    sources: FastMap<IpKey, u64>,
+    destinations: FastMap<IpKey, u64>,
+    qtypes: FastMap<u16, u64>,
+    rcodes: FastMap<u8, u64>,
+    opcodes: FastMap<u8, u64>,
+    qname_levels: FastMap<(u8, DnsName), u64>,
+    src_x_qname: FastMap<(u8, IpKey, DnsName), u64>,
+    ede: FastMap<EdeKey, u64>,
+    src_x_ede: FastMap<(IpKey, u16), u64>,
+    interfaces: FastMap<crate::capture::IfaceName, u64>,
+    vlans: FastMap<Option<u16>, u64>,
+    transports: FastMap<TransportProto, u64>,
+    malformed: u64,
+    responses_with_ede: u64,
+    responses_total: u64,
+    latency_dst: FastMap<IpKey, LatencyKeyStats>,
+    latency_src: FastMap<IpKey, LatencyKeyStats>,
+    latency_qtype: FastMap<u16, LatencyKeyStats>,
+}
+
+fn add_into<K: std::hash::Hash + Eq>(dst: &mut FastMap<K, u64>, key: K, n: u64) {
+    *dst.entry(key).or_insert(0) += n;
+}
+
+fn add_latency_into(dst: &mut FastMap<String, LatencyKeyStats>, key: String, v: &LatencyKeyStats) {
+    dst.entry(key).or_default().merge_add(v);
+}
+
+impl KeyedCounts {
+    fn into_view_counts(self) -> ViewCounts {
+        let mut v = ViewCounts {
+            qtypes: self.qtypes,
+            rcodes: self.rcodes,
+            opcodes: self.opcodes,
+            malformed: self.malformed,
+            responses_with_ede: self.responses_with_ede,
+            responses_total: self.responses_total,
+            ..ViewCounts::default()
+        };
+        for (k, n) in self.sources {
+            add_into(&mut v.sources, k.label(), n);
+        }
+        for (k, n) in self.destinations {
+            add_into(&mut v.destinations, k.label(), n);
+        }
+        for ((level, name), n) in self.qname_levels {
+            add_into(&mut v.qname_levels, (level, name.into()), n);
+        }
+        for ((level, src, name), n) in self.src_x_qname {
+            add_into(&mut v.src_x_qname, (level, src.label(), name.into()), n);
+        }
+        for (k, n) in self.ede {
+            let label = match k {
+                EdeKey::Meaning(code) => format!("{code} {}", ede_meaning(code)),
+                EdeKey::Extra(code, extra) => format!("{code} {extra}"),
+            };
+            add_into(&mut v.ede, label, n);
+        }
+        for ((src, code), n) in self.src_x_ede {
+            add_into(&mut v.src_x_ede, (src.label(), format!("EDE {code}")), n);
+        }
+        for (k, n) in self.interfaces {
+            add_into(&mut v.interfaces, k.to_string(), n);
+        }
+        for (k, n) in self.vlans {
+            let label = k
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| "untagged".into());
+            add_into(&mut v.vlans, label, n);
+        }
+        for (k, n) in self.transports {
+            add_into(&mut v.transports, transport_label(k).into(), n);
+        }
+        for (k, s) in &self.latency_dst {
+            add_latency_into(&mut v.latency_dst, k.label(), s);
+        }
+        for (k, s) in &self.latency_src {
+            add_latency_into(&mut v.latency_src, k.label(), s);
+        }
+        for (k, s) in &self.latency_qtype {
+            add_latency_into(&mut v.latency_qtype, crate::qtype::qtype_label(*k), s);
+        }
+        v
+    }
+}
+
+fn transport_label(t: TransportProto) -> &'static str {
+    match t {
+        TransportProto::Udp => "udp",
+        TransportProto::Tcp => "tcp",
+    }
 }
 
 impl ViewCounts {
@@ -81,20 +213,27 @@ impl ViewCounts {
 }
 
 fn merge_latency_map(
-    dst: &mut HashMap<String, LatencyKeyStats>,
-    src: &HashMap<String, LatencyKeyStats>,
+    dst: &mut FastMap<String, LatencyKeyStats>,
+    src: &FastMap<String, LatencyKeyStats>,
 ) {
     for (k, v) in src {
-        dst.entry(k.clone()).or_default().merge_add(v);
+        match dst.get_mut(k) {
+            Some(e) => e.merge_add(v),
+            None => {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
     }
 }
 
 fn sub_latency_map(
-    dst: &mut HashMap<String, LatencyKeyStats>,
-    src: &HashMap<String, LatencyKeyStats>,
+    dst: &mut FastMap<String, LatencyKeyStats>,
+    src: &FastMap<String, LatencyKeyStats>,
 ) {
     for (k, v) in src {
-        let e = dst.entry(k.clone()).or_default();
+        let Some(e) = dst.get_mut(k) else {
+            continue;
+        };
         e.merge_sub(v);
         if e.response_count == 0 && e.unanswered == 0 {
             dst.remove(k);
@@ -102,15 +241,23 @@ fn sub_latency_map(
     }
 }
 
-fn merge_map<K: std::hash::Hash + Eq + Clone>(dst: &mut HashMap<K, u64>, src: &HashMap<K, u64>) {
+/// Clones a key only when it is new to `dst`.
+fn merge_map<K: std::hash::Hash + Eq + Clone>(dst: &mut FastMap<K, u64>, src: &FastMap<K, u64>) {
     for (k, v) in src {
-        *dst.entry(k.clone()).or_insert(0) += v;
+        match dst.get_mut(k) {
+            Some(e) => *e += v,
+            None => {
+                dst.insert(k.clone(), *v);
+            }
+        }
     }
 }
 
-fn sub_map<K: std::hash::Hash + Eq + Clone>(dst: &mut HashMap<K, u64>, src: &HashMap<K, u64>) {
+fn sub_map<K: std::hash::Hash + Eq + Clone>(dst: &mut FastMap<K, u64>, src: &FastMap<K, u64>) {
     for (k, v) in src {
-        let e = dst.entry(k.clone()).or_insert(0);
+        let Some(e) = dst.get_mut(k) else {
+            continue;
+        };
         *e = e.saturating_sub(*v);
         if *e == 0 {
             dst.remove(k);
@@ -148,7 +295,7 @@ pub fn build_counts_filtered_with_qname(
     ctx: &EvalContext,
     smart_qname: bool,
 ) -> (ViewCounts, MatchStats) {
-    let mut c = ViewCounts::default();
+    let mut c = KeyedCounts::default();
     let mut matched = 0u64;
     let mut total = 0u64;
     let qr = filter.header.qr;
@@ -179,7 +326,7 @@ pub fn build_counts_filtered_with_qname(
         accumulate_record(&mut c, r, arena, false, smart_qname);
     }
     (
-        c,
+        c.into_view_counts(),
         MatchStats {
             matched,
             total_observed: total,
@@ -219,7 +366,7 @@ pub fn build_counts_from_slices_with_qname<'a>(
 }
 
 fn accumulate_record(
-    c: &mut ViewCounts,
+    c: &mut KeyedCounts,
     r: &ObservationRecord,
     arena: &[u8],
     split_ede_extra: bool,
@@ -228,45 +375,34 @@ fn accumulate_record(
     if r.malformed {
         c.malformed += 1;
     }
-    let src = format_ip(&r.src_ip[..r.src_len as usize]);
-    let dst = format_ip(&r.dst_ip[..r.dst_len as usize]);
-    *c.sources.entry(src.clone()).or_insert(0) += 1;
-    *c.destinations.entry(dst).or_insert(0) += 1;
-    *c.qtypes.entry(r.qtype).or_insert(0) += 1;
-    *c.rcodes.entry(r.rcode).or_insert(0) += 1;
-    *c.opcodes.entry(r.opcode).or_insert(0) += 1;
-    *c.interfaces.entry(r.iface.clone()).or_insert(0) += 1;
-    let vlan_label = r
-        .vlan
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "untagged".into());
-    *c.vlans.entry(vlan_label).or_insert(0) += 1;
-    let transport = match r.transport {
-        TransportProto::Udp => "udp",
-        TransportProto::Tcp => "tcp",
-    };
-    *c.transports.entry(transport.into()).or_insert(0) += 1;
+    let src = IpKey::new(r.src_ip, r.src_len);
+    let dst = IpKey::new(r.dst_ip, r.dst_len);
+    add_into(&mut c.sources, src, 1);
+    add_into(&mut c.destinations, dst, 1);
+    add_into(&mut c.qtypes, r.qtype, 1);
+    add_into(&mut c.rcodes, r.rcode, 1);
+    add_into(&mut c.opcodes, r.opcode, 1);
+    add_into(&mut c.interfaces, r.iface, 1);
+    add_into(&mut c.vlans, r.vlan, 1);
+    add_into(&mut c.transports, r.transport, 1);
     for level in 1..=9u8 {
-        let label = qname_group_label(&r.qname, level, smart_qname);
+        let label = qname_group_key(&r.qname, level, smart_qname);
         if !label.is_empty() {
-            *c.qname_levels.entry((level, label.clone())).or_insert(0) += 1;
-            let src_label = src.clone();
-            *c.src_x_qname.entry((level, src_label, label)).or_insert(0) += 1;
+            add_into(&mut c.qname_levels, (level, label.clone()), 1);
+            add_into(&mut c.src_x_qname, (level, src, label), 1);
         }
     }
     if r.qr && r.paired && r.latency_ms > 0 {
-        let dst = format_ip(r.responder_ip());
-        let src = format_ip(r.initiator_ip());
-        let qt = crate::qtype::qtype_label(r.qtype);
-        let e = c.latency_dst.entry(dst).or_default();
-        e.hist.record(r.latency_ms);
-        e.response_count += 1;
-        let e = c.latency_src.entry(src).or_default();
-        e.hist.record(r.latency_ms);
-        e.response_count += 1;
-        let e = c.latency_qtype.entry(qt).or_default();
-        e.hist.record(r.latency_ms);
-        e.response_count += 1;
+        let responder = IpKey::from_slice(r.responder_ip());
+        let initiator = IpKey::from_slice(r.initiator_ip());
+        for e in [
+            c.latency_dst.entry(responder).or_default(),
+            c.latency_src.entry(initiator).or_default(),
+            c.latency_qtype.entry(r.qtype).or_default(),
+        ] {
+            e.hist.record(r.latency_ms);
+            e.response_count += 1;
+        }
     }
     if r.qr {
         c.responses_total += 1;
@@ -279,26 +415,27 @@ fn accumulate_record(
                     continue;
                 }
                 let key = if split_ede_extra && !extra.is_empty() {
-                    format!("{code} {extra}")
+                    EdeKey::Extra(code, extra)
                 } else {
-                    format!("{code} {}", ede_meaning(code))
+                    EdeKey::Meaning(code)
                 };
-                *c.ede.entry(key).or_insert(0) += 1;
-                *c.src_x_ede
-                    .entry((src.clone(), format!("EDE {code}")))
-                    .or_insert(0) += 1;
+                add_into(&mut c.ede, key, 1);
+                add_into(&mut c.src_x_ede, (src, code), 1);
             }
         }
     }
 }
 
-fn accumulate_unanswered(c: &mut ViewCounts, r: &ObservationRecord) {
-    let dst = format_ip(r.responder_ip());
-    let src = format_ip(r.initiator_ip());
-    c.latency_dst.entry(dst).or_default().unanswered += 1;
-    c.latency_src.entry(src).or_default().unanswered += 1;
-    let qt = crate::qtype::qtype_label(r.qtype);
-    c.latency_qtype.entry(qt).or_default().unanswered += 1;
+fn accumulate_unanswered(c: &mut KeyedCounts, r: &ObservationRecord) {
+    c.latency_dst
+        .entry(IpKey::from_slice(r.responder_ip()))
+        .or_default()
+        .unanswered += 1;
+    c.latency_src
+        .entry(IpKey::from_slice(r.initiator_ip()))
+        .or_default()
+        .unanswered += 1;
+    c.latency_qtype.entry(r.qtype).or_default().unanswered += 1;
 }
 
 pub fn rows_for_view(counts: &ViewCounts, view: ViewId, show_no_ede: bool) -> Vec<(String, u64)> {

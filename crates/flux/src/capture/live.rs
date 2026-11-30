@@ -23,7 +23,7 @@ pub enum LiveCaptureError {
 #[derive(Debug)]
 pub struct LiveCapture {
     fd: OwnedFd,
-    iface: String,
+    iface: super::IfaceName,
     pub fanout_group: Option<u32>,
     pub fanout_slot: Option<u32>,
 }
@@ -107,7 +107,7 @@ impl LiveCapture {
         };
         Ok(Self {
             fd: unsafe { OwnedFd::from_raw_fd(fd) },
-            iface: iface.to_string(),
+            iface: super::IfaceName::new(iface),
             fanout_group,
             fanout_slot: if opts.fanout_threads > 1 {
                 Some(opts.fanout_slot)
@@ -117,8 +117,8 @@ impl LiveCapture {
         })
     }
 
-    pub fn iface(&self) -> &str {
-        &self.iface
+    pub fn iface(&self) -> &'static str {
+        self.iface.as_str()
     }
 
     pub fn recv_one(&self, buf: &mut [u8]) -> Result<usize, LiveCaptureError> {
@@ -159,7 +159,7 @@ impl LiveCapture {
                     data: buf[..n].to_vec(),
                     timestamp_secs: ts.as_secs(),
                     timestamp_subsec_ns: ts.subsec_nanos(),
-                    iface: self.iface.clone(),
+                    iface: self.iface,
                 }))
             }
             Err(LiveCaptureError::Io(e))

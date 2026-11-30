@@ -6,6 +6,7 @@ use crate::capture::{DecodedDns, PortSet, initiator_is_src};
 use crate::options::AddressFamily;
 
 use super::ede::encode_edes;
+use super::name::DnsName;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct QnameHash(pub u64);
@@ -37,7 +38,7 @@ impl EdnsSummary {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransportProto {
     Udp,
     Tcp,
@@ -52,7 +53,7 @@ pub struct ParsedObservation {
 #[derive(Debug, Clone)]
 pub struct ObservationRecord {
     pub slice_sec: u64,
-    pub iface: String,
+    pub iface: crate::capture::IfaceName,
     pub vlan: Option<u16>,
     pub family: AddressFamily,
     pub transport: TransportProto,
@@ -73,7 +74,7 @@ pub struct ObservationRecord {
     pub ancount: u16,
     pub nscount: u16,
     pub arcount: u16,
-    pub qname: String,
+    pub qname: DnsName,
     pub qname_hash: QnameHash,
     pub qtype: u16,
     pub qclass: u16,
@@ -134,7 +135,7 @@ pub fn parse_dns_payload(dns: &DecodedDns, slice_sec: u64, iface: &str) -> Parse
     parse_dns_payload_with_transport(
         dns,
         slice_sec,
-        iface,
+        crate::capture::IfaceName::new(iface),
         TransportProto::Udp,
         &PortSet::dns_default(),
     )
@@ -143,7 +144,7 @@ pub fn parse_dns_payload(dns: &DecodedDns, slice_sec: u64, iface: &str) -> Parse
 pub fn parse_dns_payload_with_transport(
     dns: &DecodedDns,
     slice_sec: u64,
-    iface: &str,
+    iface: crate::capture::IfaceName,
     transport: TransportProto,
     ports: &PortSet,
 ) -> ParsedObservation {
@@ -168,12 +169,12 @@ pub fn parse_dns_payload_with_transport(
             let arcount = msg.additionals.len().min(u16::MAX as usize) as u16;
             let (qname, qtype, qclass) = if let Some(q) = msg.queries.first() {
                 (
-                    q.name().to_string(),
+                    DnsName::from_display(q.name()),
                     record_type_code(q.query_type()),
                     u16::from(q.query_class()),
                 )
             } else {
-                (String::new(), 0, 0)
+                (DnsName::new(), 0, 0)
             };
             let qh = QnameHash(hash_qname(&qname));
             let init_src = initiator_is_src(dns.src_port, dns.dst_port, qr, ports);
@@ -200,7 +201,7 @@ pub fn parse_dns_payload_with_transport(
             ParsedObservation {
                 record: ObservationRecord {
                     slice_sec,
-                    iface: iface.to_string(),
+                    iface,
                     vlan: dns.vlan,
                     family: dns.family,
                     transport,
@@ -245,7 +246,7 @@ pub fn parse_dns_payload_with_transport(
             ParsedObservation {
                 record: ObservationRecord {
                     slice_sec,
-                    iface: iface.to_string(),
+                    iface,
                     vlan: dns.vlan,
                     family: dns.family,
                     transport,
@@ -266,7 +267,7 @@ pub fn parse_dns_payload_with_transport(
                     ancount: 0,
                     nscount: 0,
                     arcount: 0,
-                    qname: String::new(),
+                    qname: DnsName::new(),
                     qname_hash: QnameHash(0),
                     qtype: 0,
                     qclass: 0,
@@ -293,9 +294,16 @@ fn record_type_code(t: RecordType) -> u16 {
 }
 
 fn hash_qname(name: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
+    use std::hash::Hasher;
     let mut h = ahash::AHasher::default();
-    name.to_ascii_lowercase().hash(&mut h);
+    let mut buf = [0u8; 64];
+    for chunk in name.as_bytes().chunks(buf.len()) {
+        let lower = &mut buf[..chunk.len()];
+        lower.copy_from_slice(chunk);
+        lower.make_ascii_lowercase();
+        h.write(lower);
+    }
+    h.write_u8(0xff);
     h.finish()
 }
 
