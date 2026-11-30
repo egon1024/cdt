@@ -95,7 +95,7 @@ pub fn replay_file_scaled(
                     ),
                     flow_pool.bucket_map.buckets,
                 );
-                if !workers.push_record(parsed.record.clone(), u64::from(flow_hash)) {
+                if !workers.observe_record(&parsed.record, u64::from(flow_hash)) {
                     agg.counters.capture_drops += 1;
                 }
                 agg.ingest(parsed);
@@ -285,7 +285,7 @@ fn finalize_replay_clock(
         if use_pool {
             let synthetics = flow_pool.stages[0].drain_pairing_timeouts(pair_deadline);
             for parsed in synthetics {
-                let _ = workers.push_record(parsed.record.clone(), 0);
+                let _ = workers.observe_record(&parsed.record, 0);
                 agg.ingest(parsed);
             }
         } else {
