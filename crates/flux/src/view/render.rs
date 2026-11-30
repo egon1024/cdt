@@ -230,7 +230,7 @@ fn format_latency_table(
     terminal_width: Option<u16>,
 ) -> String {
     let key_w = terminal_width
-        .map(|w| usize::from(w.max(80)).saturating_sub(2 + 6 + 8 + 8 + 8 + 8 + 7 + 6))
+        .map(|w| usize::from(w.max(80)).saturating_sub(2 + 7 + 4 * (LATENCY_CELL_W + 1) + 7))
         .unwrap_or(24)
         .max(12);
     let map = match view {
@@ -246,30 +246,87 @@ fn format_latency_table(
             .cmp(&a.1.hist.percentile(95.0))
             .then_with(|| a.0.cmp(b.0))
     });
+    let w = LATENCY_CELL_W;
     let mut out = format!(
-        "  {:<key_w$} {:>6} {:>8} {:>8} {:>8} {:>8} {:>6}\n",
+        "  {:<key_w$} {:>6} {:>w$} {:>w$} {:>w$} {:>w$} {:>6}\n",
         "key", "count", "p50", "p95", "p99", "max", "unans"
     );
     for (key, stats) in rows.iter().take(limit) {
         let h = &stats.hist;
+        let answered = stats.response_count > 0;
+        let cell = |ms: u32| latency_ms_cell(answered.then_some(ms));
         let key_disp = truncate_key_left(key, key_w);
         out.push_str(&format!(
-            "  {:<key_w$} {:>6} {:>7}ms {:>7}ms {:>7}ms {:>7}ms {:>6}\n",
+            "  {:<key_w$} {:>6} {} {} {} {} {:>6}\n",
             key_disp,
             stats.response_count.saturating_add(stats.unanswered),
-            h.percentile(50.0),
-            h.percentile(95.0),
-            h.percentile(99.0),
-            h.max_ms(),
+            cell(h.percentile(50.0)),
+            cell(h.percentile(95.0)),
+            cell(h.percentile(99.0)),
+            cell(h.max_ms()),
             stats.unanswered,
         ));
     }
     out
 }
 
+const LATENCY_CELL_W: usize = 9;
+
+/// Right-aligned latency cell; `None` (no responses for the key) renders as a dash rather
+/// than a misleading `0ms`.
+fn latency_ms_cell(ms: Option<u32>) -> String {
+    let w = LATENCY_CELL_W;
+    match ms {
+        Some(ms) => format!("{:>w$}", format!("{ms}ms")),
+        None => format!("{:>w$}", "-"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn latency_counts() -> ViewCounts {
+        let mut c = ViewCounts::default();
+        let mut answered = LatencyKeyStats::default();
+        for ms in [12, 987, 1000] {
+            answered.hist.record(ms);
+            answered.response_count += 1;
+        }
+        c.latency_dst.insert("192.0.2.53".into(), answered);
+        let silent = LatencyKeyStats {
+            unanswered: 20,
+            ..LatencyKeyStats::default()
+        };
+        c.latency_dst.insert("192.0.2.99".into(), silent);
+        c
+    }
+
+    #[test]
+    fn latency_headers_align_with_values() {
+        let out = format_latency_table(&latency_counts(), ViewId::LatencyDst, 10, None);
+        let mut lines = out.lines();
+        let header = lines.next().unwrap();
+        for row in lines {
+            assert_eq!(row.chars().count(), header.chars().count(), "{out}");
+        }
+        let row = out.lines().find(|l| l.contains("192.0.2.53")).unwrap();
+        let end_of = |line: &str, tok: &str| line.find(tok).unwrap() + tok.len();
+        assert_eq!(end_of(header, "max"), end_of(row, "1000ms"), "{out}");
+    }
+
+    #[test]
+    fn latency_without_responses_shows_dash() {
+        let out = format_latency_table(&latency_counts(), ViewId::LatencyDst, 10, None);
+        let row = out.lines().find(|l| l.contains("192.0.2.99")).unwrap();
+        assert!(!row.contains("0ms"), "{row}");
+        let cols: Vec<_> = row.split_whitespace().collect();
+        assert_eq!(
+            cols,
+            ["192.0.2.99", "20", "-", "-", "-", "-", "20"],
+            "{row}"
+        );
+    }
     use crate::options::{RateMode, ViewSort, WindowMode};
     use crate::view::snapshot::ViewCounts;
 
