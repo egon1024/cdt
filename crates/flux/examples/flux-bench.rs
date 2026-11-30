@@ -49,7 +49,10 @@ fn parse_args() -> Args {
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
-        let mut value = || it.next().unwrap_or_else(|| usage(&format!("{a} needs a value")));
+        let mut value = || {
+            it.next()
+                .unwrap_or_else(|| usage(&format!("{a} needs a value")))
+        };
         match a.as_str() {
             "--packets" => args.packets = parse_num(&value()),
             "--runs" => args.runs = parse_num::<usize>(&value()).max(1),
@@ -192,9 +195,10 @@ fn time_replay(flux: &Path, pcap: &Path, extra: &[&str]) -> Duration {
 fn main() -> std::io::Result<()> {
     let args = parse_args();
     let generated = args.pcap.is_none();
-    let pcap = args.pcap.clone().unwrap_or_else(|| {
-        std::env::temp_dir().join(format!("flux-bench-{}.pcap", args.packets))
-    });
+    let pcap = args
+        .pcap
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("flux-bench-{}.pcap", args.packets)));
     if generated || !pcap.exists() {
         write_capture(&pcap, args.packets)?;
     }
