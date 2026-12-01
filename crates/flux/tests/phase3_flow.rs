@@ -75,7 +75,9 @@ fn tcp_modes_split_fixture() {
         ])
         .output()
         .unwrap();
-    assert!(String::from_utf8_lossy(&full.stdout).contains("tcp"));
+    let full_out = String::from_utf8_lossy(&full.stdout);
+    assert!(full_out.contains("qr=both"));
+    assert!(full_out.contains("Transport (1 messages)"));
     let simple = Command::new(bin)
         .args([
             "watch",
@@ -87,7 +89,9 @@ fn tcp_modes_split_fixture() {
         ])
         .output()
         .unwrap();
-    assert!(String::from_utf8_lossy(&simple.stdout).contains("tcp_unparsed"));
+    let simple_out = String::from_utf8_lossy(&simple.stdout);
+    assert!(simple_out.contains("tcp_unparsed"));
+    assert!(simple_out.contains("Transport (0 messages)"));
     let off = Command::new(bin)
         .args([
             "watch",
