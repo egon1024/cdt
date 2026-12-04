@@ -108,7 +108,7 @@ impl LivePipeline {
             );
             if !self
                 .workers
-                .push_record(parsed.record.clone(), u64::from(flow_hash))
+                .observe_record(&parsed.record, u64::from(flow_hash))
             {
                 agg.counters.capture_drops += 1;
             }
@@ -119,7 +119,7 @@ impl LivePipeline {
     pub fn drain_flow_timeouts(&mut self, agg: &mut Aggregator, now_sec: u64) {
         if self.use_pool {
             for parsed in self.flow_pool.drain_pairing_timeouts(now_sec) {
-                if !self.workers.push_record(parsed.record.clone(), 0) {
+                if !self.workers.observe_record(&parsed.record, 0) {
                     agg.counters.capture_drops += 1;
                 }
                 agg.ingest(parsed);

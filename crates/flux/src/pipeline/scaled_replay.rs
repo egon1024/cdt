@@ -95,7 +95,7 @@ pub fn replay_file_scaled(
                     ),
                     flow_pool.bucket_map.buckets,
                 );
-                if !workers.push_record(parsed.record.clone(), u64::from(flow_hash)) {
+                if !workers.observe_record(&parsed.record, u64::from(flow_hash)) {
                     agg.counters.capture_drops += 1;
                 }
                 agg.ingest(parsed);
@@ -285,7 +285,7 @@ fn finalize_replay_clock(
         if use_pool {
             let synthetics = flow_pool.stages[0].drain_pairing_timeouts(pair_deadline);
             for parsed in synthetics {
-                let _ = workers.push_record(parsed.record.clone(), 0);
+                let _ = workers.observe_record(&parsed.record, 0);
                 agg.ingest(parsed);
             }
         } else {
@@ -300,8 +300,7 @@ fn finalize_replay_clock(
 fn account_memory(mem: &mut MemoryCounters, workers: &ParseWorkerPool, agg: &Aggregator) {
     workers.account_memory(mem);
     mem.record_bytes = agg
-        .all_records()
-        .len()
+        .record_count()
         .saturating_mul(std::mem::size_of::<crate::parse::ObservationRecord>());
 }
 
@@ -321,10 +320,7 @@ fn apply_shrink_overload(
         overload.compacted_slices = overload.compacted_slices.saturating_add(1);
         let ids: Vec<_> = agg.slices.keys().copied().collect();
         if let Some(oldest) = ids.into_iter().min_by_key(|id| id.0) {
-            if let Some(slice) = agg.slices.get_mut(&oldest) {
-                slice.records.clear();
-                slice.arena.clear();
-            }
+            agg.clear_slice_records(oldest);
         }
         return;
     }

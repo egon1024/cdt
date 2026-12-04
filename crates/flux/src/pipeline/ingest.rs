@@ -23,7 +23,7 @@ pub fn ingest_packet(
         flow.pairing
             .on_message(&mut parsed.record, ts_ns, ready.timestamp_secs);
         flow.sync_pairing_counters();
-        worker.push_record(parsed.record.clone());
+        worker.observe(&parsed.record);
         agg.ingest(parsed);
     }
     worker.stats.busy_ns = worker.stats.busy_ns.saturating_add(1);
@@ -38,7 +38,7 @@ pub fn drain_flow_timeouts(
 ) {
     let synthetics = flow.drain_pairing_timeouts(now_sec);
     for parsed in synthetics {
-        worker.push_record(parsed.record.clone());
+        worker.observe(&parsed.record);
         agg.ingest(parsed);
     }
 }

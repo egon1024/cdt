@@ -167,6 +167,30 @@ pub fn build_compiled(
     }
 }
 
+impl CompiledFilter {
+    /// True when the filter only admits unanswered observations, i.e. the operator asked for
+    /// the unanswered population (`+unanswered`, `+preset=unanswered`).
+    pub fn selects_unanswered(&self) -> bool {
+        predicate_requires_unanswered(&self.root)
+    }
+}
+
+/// Conservative: false whenever the tree does not obviously require `unanswered=true`.
+pub fn predicate_requires_unanswered(pred: &Predicate) -> bool {
+    match pred {
+        Predicate::All(children) => children.iter().any(predicate_requires_unanswered),
+        Predicate::Any(children) => {
+            !children.is_empty() && children.iter().all(predicate_requires_unanswered)
+        }
+        Predicate::Field(cond) if cond.field == FieldId::Unanswered => {
+            let admits = |v: bool| eval_bool(cond, v) != cond.negate;
+            admits(true) && !admits(false)
+        }
+        Predicate::Preset(kind) => *kind == super::presets::PresetKind::Unanswered,
+        Predicate::Not(_) | Predicate::True | Predicate::Field(_) => false,
+    }
+}
+
 pub fn effective_qr(requested: Option<QrSelection>, auto_response: bool) -> QrSelection {
     match requested {
         Some(q) => q,
@@ -263,15 +287,18 @@ fn eval_field(
 }
 
 fn eval_qname(cond: &FieldCond, qname: &str) -> bool {
-    let qlower = qname.trim_end_matches('.').to_ascii_lowercase();
+    let q = qname.trim_end_matches('.');
     match cond.op {
-        CompareOp::Regex => cond.regex.as_ref().is_some_and(|re| re.is_match(&qlower)),
-        CompareOp::Suffix => cond.values.iter().any(|v| {
-            let s = v.trim_start_matches('.').to_ascii_lowercase();
-            qlower == s || qlower.ends_with(&format!(".{s}"))
-        }),
+        CompareOp::Regex => cond
+            .regex
+            .as_ref()
+            .is_some_and(|re| re.is_match(&q.to_ascii_lowercase())),
+        CompareOp::Suffix => cond
+            .values
+            .iter()
+            .any(|v| qname_has_suffix(q, v.trim_start_matches('.'))),
         CompareOp::Ne | CompareOp::Eq | CompareOp::Set => {
-            let matches = cond.values.iter().any(|v| qlower == v.to_ascii_lowercase());
+            let matches = cond.values.iter().any(|v| q.eq_ignore_ascii_case(v));
             match cond.op {
                 CompareOp::Ne => !matches,
                 _ => matches,
@@ -279,6 +306,17 @@ fn eval_qname(cond: &FieldCond, qname: &str) -> bool {
         }
         CompareOp::Gt | CompareOp::Lt => false,
     }
+}
+
+/// `q` equals `suffix` or ends with `.suffix`, ASCII case-insensitively.
+fn qname_has_suffix(q: &str, suffix: &str) -> bool {
+    let (q, s) = (q.as_bytes(), suffix.as_bytes());
+    if q.len() == s.len() {
+        return q.eq_ignore_ascii_case(s);
+    }
+    q.len() > s.len()
+        && q[q.len() - s.len() - 1] == b'.'
+        && q[q.len() - s.len()..].eq_ignore_ascii_case(s)
 }
 
 fn eval_rcode(cond: &FieldCond, code: u8) -> bool {
@@ -443,6 +481,39 @@ pub fn is_unknown_tld(qname: &str, known: &[String]) -> bool {
 mod tests {
     use super::*;
     use crate::parse::{DnsFlags, EdnsSummary, QnameHash, TransportProto};
+
+    fn unanswered_cond(negate: bool, values: &[&str]) -> Predicate {
+        Predicate::Field(FieldCond {
+            field: FieldId::Unanswered,
+            negate,
+            op: CompareOp::Eq,
+            values: values.iter().map(|v| v.to_string()).collect(),
+            regex: None,
+        })
+    }
+
+    #[test]
+    fn selects_unanswered_detection() {
+        use super::super::presets::PresetKind;
+        assert!(predicate_requires_unanswered(&unanswered_cond(false, &[])));
+        assert!(predicate_requires_unanswered(&Predicate::Preset(
+            PresetKind::Unanswered
+        )));
+        assert!(predicate_requires_unanswered(&Predicate::All(vec![
+            Predicate::True,
+            unanswered_cond(false, &["true"]),
+        ])));
+        assert!(!predicate_requires_unanswered(&unanswered_cond(true, &[])));
+        assert!(!predicate_requires_unanswered(&unanswered_cond(
+            false,
+            &["false"]
+        )));
+        assert!(!predicate_requires_unanswered(&Predicate::Any(vec![
+            unanswered_cond(false, &[]),
+            Predicate::True,
+        ])));
+        assert!(!predicate_requires_unanswered(&Predicate::True));
+    }
 
     fn sample_record(qr: bool, qname: &str) -> ObservationRecord {
         ObservationRecord {

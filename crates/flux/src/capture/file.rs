@@ -7,7 +7,7 @@ use pcap_file::pcapng::blocks::interface_description::InterfaceDescriptionOption
 use pcap_file::pcapng::{Block, PcapNgReader};
 use thiserror::Error;
 
-use super::RawPacket;
+use super::{IfaceName, RawPacket};
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
@@ -125,27 +125,30 @@ pub fn write_pcap_file(path: &std::path::Path, frames: &[Vec<u8>]) -> Result<(),
 
 pub struct PacketIter<'a> {
     source: &'a mut PacketSource,
-    iface: &'a str,
+    iface: IfaceName,
 }
 
 /// Iterator that resolves per-interface names from pcapng IDBs.
 pub struct MultiPacketIter<'a> {
     source: &'a mut PacketSource,
-    fallback_iface: &'a str,
-    iface_names: Vec<String>,
+    fallback_iface: IfaceName,
+    iface_names: Vec<IfaceName>,
 }
 
-pub fn iter_packets<'a>(source: &'a mut PacketSource, iface: &'a str) -> PacketIter<'a> {
-    PacketIter { source, iface }
+pub fn iter_packets<'a>(source: &'a mut PacketSource, iface: &str) -> PacketIter<'a> {
+    PacketIter {
+        source,
+        iface: IfaceName::new(iface),
+    }
 }
 
 pub fn iter_packets_multi<'a>(
     source: &'a mut PacketSource,
-    fallback_iface: &'a str,
+    fallback_iface: &str,
 ) -> MultiPacketIter<'a> {
     MultiPacketIter {
         source,
-        fallback_iface,
+        fallback_iface: IfaceName::new(fallback_iface),
         iface_names: Vec::new(),
     }
 }
@@ -196,27 +199,27 @@ fn iface_name_from_idb(
 
 fn read_ng_packet(
     r: &mut PcapNgReader<Box<dyn Read>>,
-    fallback: &str,
-    iface_names: &mut Vec<String>,
+    fallback: IfaceName,
+    iface_names: &mut Vec<IfaceName>,
 ) -> Option<Result<RawPacket, CaptureError>> {
     loop {
         match r.next_block() {
             Some(Ok(Block::InterfaceDescription(idb))) => {
                 let name = iface_name_from_idb(&idb, iface_names.len());
-                iface_names.push(name);
+                iface_names.push(IfaceName::new(&name));
                 continue;
             }
             Some(Ok(Block::EnhancedPacket(epb))) => {
                 let ts = epb.timestamp;
                 let iface = iface_names
                     .get(epb.interface_id as usize)
-                    .map(String::as_str)
+                    .copied()
                     .unwrap_or(fallback);
                 return Some(Ok(RawPacket {
                     data: epb.data.to_vec(),
                     timestamp_secs: ts.as_secs(),
                     timestamp_subsec_ns: ts.subsec_nanos(),
-                    iface: iface.to_string(),
+                    iface,
                 }));
             }
             Some(Ok(_)) => continue,
@@ -237,12 +240,12 @@ pub fn sniff_format(path: &Path) -> Result<&'static str, CaptureError> {
     }
 }
 
-fn to_raw(pkt: PcapPacket<'_>, iface: &str) -> RawPacket {
+fn to_raw(pkt: PcapPacket<'_>, iface: IfaceName) -> RawPacket {
     let ts = pkt.timestamp;
     RawPacket {
         data: pkt.data.to_vec(),
         timestamp_secs: ts.as_secs(),
         timestamp_subsec_ns: ts.subsec_nanos(),
-        iface: iface.to_string(),
+        iface,
     }
 }

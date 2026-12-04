@@ -634,11 +634,11 @@ fn parse_plus_option(
                 }
             };
         }
-        _ if filter_field_key(key) || key.starts_with("no") => {}
+        _ if filter_field_key(key) => {}
         _ if key.is_empty() && matches!(value, None | Some("") | Some("-")) => {
             opts.events = EventsMode::Stdout;
         }
-        _ => return Err(OptionsError::Unknown(format!("+{rest}"))),
+        _ => return Err(OptionsError::Unknown(unknown_option_label(rest))),
     }
     if key == "window" && matches!(value, Some("all")) {
         let _ = from_file;
@@ -650,8 +650,20 @@ fn is_filter_token(rest: &str) -> bool {
     if is_flow_option_token(rest) {
         return false;
     }
-    let key = filter_field_name_in_plus(rest);
-    filter_field_key(key) || rest.starts_with("no")
+    filter_field_key(filter_field_name_in_plus(rest))
+}
+
+/// `+no<x>` negates filter fields only; point flow toggles at their real spelling.
+fn unknown_option_label(rest: &str) -> String {
+    let hint = match rest.strip_prefix("no") {
+        Some("pair" | "pairing") => Some("+pairing=off"),
+        Some("defrag") => Some("+defrag=off"),
+        _ => None,
+    };
+    match hint {
+        Some(h) => format!("+{rest} (use {h})"),
+        None => format!("+{rest}"),
+    }
 }
 
 fn is_flow_option_token(rest: &str) -> bool {
@@ -663,6 +675,7 @@ fn is_flow_option_token(rest: &str) -> bool {
         "pair-timeout" | "pair-max" | "dedup-window" | "flow-threads" | "workers" | "port"
         | "queue" | "mem" | "overload" | "exclude-iface" | "tui-hz" => value.is_some(),
         "promisc" | "max-flow-threads" | "dedup" => true,
+        "qr" => value.is_some_and(|v| parse_qr(v).is_ok()),
         _ => false,
     }
 }
@@ -869,6 +882,39 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(o.filter_files, vec!["/tmp/flux-g2/leaks.yaml".to_string()]);
+        assert!(o.filter_tokens.is_empty());
+    }
+
+    #[test]
+    fn no_prefix_only_negates_filter_fields() {
+        let o = FluxOptions::parse(&["+noedns".into(), "+nordd".into()]);
+        assert!(o.is_err(), "+nordd is not a filter field");
+        let o = FluxOptions::parse(&["+noedns".into(), "+nord".into(), "+notcp".into()]).unwrap();
+        assert_eq!(o.filter_tokens, vec!["+noedns", "+nord", "+notcp"]);
+        for (tok, hint) in [
+            ("+nopair", "+pairing=off"),
+            ("+nopairing", "+pairing=off"),
+            ("+nodefrag", "+defrag=off"),
+        ] {
+            let err = FluxOptions::parse(&[tok.into()]).unwrap_err().to_string();
+            assert!(err.contains(tok) && err.contains(hint), "{tok}: {err}");
+        }
+        let err = FluxOptions::parse(&["+nobogus".into()])
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "unknown option: +nobogus");
+    }
+
+    #[test]
+    fn qr_selection_not_treated_as_filter_token() {
+        use crate::filter::QrSelection;
+        let o = FluxOptions::parse(&[
+            "+tcp=full".into(),
+            "+qr=both".into(),
+            "+views=transport".into(),
+        ])
+        .unwrap();
+        assert_eq!(o.qr, Some(QrSelection::Both));
         assert!(o.filter_tokens.is_empty());
     }
 }

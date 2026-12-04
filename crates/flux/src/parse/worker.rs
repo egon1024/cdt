@@ -9,20 +9,24 @@ pub struct ParseStats {
     pub queue_depth: u64,
 }
 
+/// Per-worker parse statistics. Records themselves live only in the aggregator's window
+/// slices; the worker must not retain them or live capture grows without bound.
 #[derive(Debug, Default)]
 pub struct ParseWorker {
     pub arena: Vec<u8>,
-    pub records: Vec<ObservationRecord>,
     pub stats: ParseStats,
 }
 
 impl ParseWorker {
-    pub fn push_record(&mut self, rec: ObservationRecord) {
+    pub fn observe(&mut self, rec: &ObservationRecord) {
         if rec.malformed {
             self.stats.malformed += 1;
         }
         self.stats.records_parsed += 1;
-        self.records.push(rec);
+    }
+
+    pub fn push_record(&mut self, rec: ObservationRecord) {
+        self.observe(&rec);
     }
 
     pub fn recycle_arena(&mut self) {

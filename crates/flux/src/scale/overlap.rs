@@ -1,6 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
 const SAMPLE_SHIFT: u32 = 6; // 1 in 64
+/// Every fingerprint is sampled until this many are held, so short captures and the start
+/// of live traffic are measured exactly instead of depending on which packets hash into the
+/// 1-in-64 bucket.
+const SAMPLE_ALL_BELOW: usize = 1024;
 
 #[derive(Debug, Default, Clone)]
 pub struct OverlapTracker {
@@ -11,8 +15,14 @@ pub struct OverlapTracker {
 
 impl OverlapTracker {
     pub fn observe(&mut self, fp: u64, iface: &str) {
-        *self.iface_totals.entry(iface.to_string()).or_insert(0) += 1;
-        let in_bucket = (fp & ((1u64 << SAMPLE_SHIFT) - 1)) == 0;
+        match self.iface_totals.get_mut(iface) {
+            Some(n) => *n += 1,
+            None => {
+                self.iface_totals.insert(iface.to_string(), 1);
+            }
+        }
+        let in_bucket =
+            self.samples.len() < SAMPLE_ALL_BELOW || (fp & ((1u64 << SAMPLE_SHIFT) - 1)) == 0;
         let seen_other_iface = self
             .samples
             .get(&fp)
@@ -22,10 +32,10 @@ impl OverlapTracker {
             return;
         }
         self.sample_in = self.sample_in.saturating_add(1);
-        self.samples
-            .entry(fp)
-            .or_default()
-            .insert(iface.to_string());
+        let seen = self.samples.entry(fp).or_default();
+        if !seen.contains(iface) {
+            seen.insert(iface.to_string());
+        }
     }
 
     /// Pairwise overlap as percentage of sampled packets seen on both interfaces (Jaccard).
@@ -125,5 +135,34 @@ mod tests {
         assert!(!pairs.is_empty());
         let (_, pct) = &pairs[0];
         assert!(*pct >= 99.0, "pct={pct}");
+    }
+
+    #[test]
+    fn short_captures_are_sampled_exactly() {
+        let mut t = OverlapTracker::default();
+        for fp in 1..=10u64 {
+            t.observe(fp, "br0");
+            t.observe(fp, "v0");
+        }
+        t.observe(11, "br0");
+        let pairs = t.pairwise_overlap_pct();
+        let (_, pct) = pairs.first().expect("overlap measured");
+        assert!((pct - 10.0 * 100.0 / 11.0).abs() < 0.01, "pct={pct}");
+        assert!(t.high_overlap_hint(50.0).is_some());
+    }
+
+    #[test]
+    fn sampling_thins_after_warm_up() {
+        let mut t = OverlapTracker::default();
+        let total = 64 * 1024u64;
+        for fp in 1..=total {
+            t.observe(fp, "br0");
+        }
+        let expected = SAMPLE_ALL_BELOW as u64 + (total - SAMPLE_ALL_BELOW as u64) / 64;
+        assert!(
+            t.samples.len() as u64 <= expected + 1,
+            "{}",
+            t.samples.len()
+        );
     }
 }

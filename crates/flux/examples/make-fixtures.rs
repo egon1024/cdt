@@ -330,7 +330,8 @@ fn ipv4_udp_fragmented_frames(
     let mut udp = Vec::with_capacity(8 + dns.len());
     udp.extend_from_slice(&sport.to_be_bytes());
     udp.extend_from_slice(&53u16.to_be_bytes());
-    udp.extend_from_slice(&(dns.len() as u16).to_be_bytes());
+    udp.extend_from_slice(&((8 + dns.len()) as u16).to_be_bytes());
+    udp.extend_from_slice(&0u16.to_be_bytes());
     udp.extend_from_slice(dns);
     let mut offset = 0usize;
     let mut frames = Vec::new();

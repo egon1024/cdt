@@ -66,6 +66,12 @@ impl ParseWorkerPool {
     }
 
     pub fn push_record(&mut self, rec: ObservationRecord, hash: u64) -> bool {
+        self.observe_record(&rec, hash)
+    }
+
+    /// Accounts `rec` to the worker chosen by `hash`; returns false when the drop policy
+    /// refuses it.
+    pub fn observe_record(&mut self, rec: &ObservationRecord, hash: u64) -> bool {
         let idx = (hash as usize) % self.workers.len();
         let worker = &mut self.workers[idx];
         if self.queue_policy == QueuePolicy::Drop
@@ -75,21 +81,14 @@ impl ParseWorkerPool {
             return false;
         }
         worker.stats.queue_depth = worker.stats.queue_depth.saturating_add(1);
-        worker.push_record(rec);
+        worker.observe(rec);
         worker.stats.queue_depth = worker.stats.queue_depth.saturating_sub(1);
         true
-    }
-
-    pub fn drain_all(&self) -> impl Iterator<Item = &ObservationRecord> {
-        self.workers.iter().flat_map(|w| w.records.iter())
     }
 
     pub fn account_memory(&self, mem: &mut MemoryCounters) {
         for w in &self.workers {
             mem.arena_bytes = mem.arena_bytes.saturating_add(w.arena.capacity());
-            mem.record_bytes = mem
-                .record_bytes
-                .saturating_add(w.records.capacity() * std::mem::size_of::<ObservationRecord>());
         }
     }
 
@@ -174,5 +173,21 @@ mod tests {
         pool.max_queue = 0;
         assert!(!pool.push_record(stub_record(), 0));
         assert_eq!(pool.queue_drops, 1);
+    }
+
+    #[test]
+    fn workers_count_records_without_retaining_them() {
+        let mut pool = ParseWorkerPool::new(2, QueuePolicy::Block);
+        let mut rec = stub_record();
+        for i in 0..10_000u64 {
+            rec.malformed = i % 10 == 0;
+            assert!(pool.observe_record(&rec, i));
+        }
+        let parsed: u64 = pool.workers.iter().map(|w| w.stats.records_parsed).sum();
+        assert_eq!(parsed, 10_000);
+        assert_eq!(pool.total_malformed(), 1_000);
+        let mut mem = MemoryCounters::default();
+        pool.account_memory(&mut mem);
+        assert_eq!(mem.record_bytes, 0);
     }
 }
