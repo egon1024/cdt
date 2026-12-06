@@ -116,11 +116,7 @@ impl ReloadableMmdb {
                 _ => return None,
             };
             let country = city.country.iso_code.map(|s| s.to_string());
-            let city_name = city
-                .city
-                .names
-                .english
-                .map(|s| s.to_string());
+            let city_name = city.city.names.english.map(|s| s.to_string());
             Some(dns_enrichment_cache::GeoSnapshot {
                 country,
                 city: city_name,
@@ -147,7 +143,7 @@ impl ReloadableMmdb {
         }
         let reader =
             Reader::open_readfile(&self.path).map_err(|e| io::Error::other(e.to_string()))?;
-        let build_epoch = u64::from(reader.metadata().build_epoch);
+        let build_epoch = reader.metadata().build_epoch;
         let reloaded = {
             let g = self.loaded.lock().expect("lock");
             g.is_some()

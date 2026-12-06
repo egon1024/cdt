@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::filter_field_name_in_plus;
 use crate::enrich::EnrichHub;
 use crate::filter::{
-    CompiledFilter, EndpointIndex, EndpointResolver, EvalContext, Predicate,
-    build_compiled, compile_saved_filter, effective_qr, embedded_iana_tlds, load_named_filter,
-    parse_filter_flags, predicate_requires_response, preset_by_name,
+    CompiledFilter, EndpointIndex, EndpointResolver, EvalContext, Predicate, build_compiled,
+    compile_saved_filter, effective_qr, embedded_iana_tlds, load_named_filter, parse_filter_flags,
+    predicate_requires_response, preset_by_name,
 };
-use super::filter_field_name_in_plus;
 use crate::pipeline::SessionNotices;
 
 use super::{FluxOptions, OptionsError, ViewId};
@@ -195,7 +195,10 @@ struct EnrichmentNeeds {
 impl EnrichmentNeeds {
     fn absorb_view(&mut self, view: &ViewId) {
         match view {
-            ViewId::ClientAsn | ViewId::ServerAsn | ViewId::LatencyClientAsn | ViewId::LatencyServerAsn => {
+            ViewId::ClientAsn
+            | ViewId::ServerAsn
+            | ViewId::LatencyClientAsn
+            | ViewId::LatencyServerAsn => {
                 self.needs_asn = true;
             }
             ViewId::ClientCountry
@@ -215,10 +218,7 @@ impl EnrichmentNeeds {
         if field.starts_with("client-group:") {
             return;
         }
-        if matches!(
-            field,
-            "client-asn" | "server-asn"
-        ) {
+        if matches!(field, "client-asn" | "server-asn") {
             self.needs_asn = true;
         }
         if matches!(

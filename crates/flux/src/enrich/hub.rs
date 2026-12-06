@@ -8,6 +8,10 @@ use lru::LruCache;
 use std::num::NonZeroUsize;
 
 use super::cache_writer::{CacheWriteOp, CacheWriterHandle};
+use super::classifier::{
+    AddressSide, AsnClassifier, CityClassifier, Classifier, ClientGroupClassifier,
+    CountryClassifier,
+};
 use super::maps::{CidrMap, CsvMap, UNMATCHED_GROUP_LABEL, ip_from_bytes};
 use super::mmdb::{MmdbKind, ReloadableMmdb};
 
@@ -79,9 +83,68 @@ impl EnrichHub {
         self.cidr_maps.keys().map(String::as_str)
     }
 
+    pub fn classify_client_asn(&self, record: &crate::parse::ObservationRecord) -> Option<String> {
+        AsnClassifier {
+            side: AddressSide::Client,
+        }
+        .classify(record, self)
+    }
+
+    pub fn classify_server_asn(&self, record: &crate::parse::ObservationRecord) -> Option<String> {
+        AsnClassifier {
+            side: AddressSide::Server,
+        }
+        .classify(record, self)
+    }
+
+    pub fn classify_client_country(
+        &self,
+        record: &crate::parse::ObservationRecord,
+    ) -> Option<String> {
+        CountryClassifier {
+            side: AddressSide::Client,
+        }
+        .classify(record, self)
+    }
+
+    pub fn classify_server_country(
+        &self,
+        record: &crate::parse::ObservationRecord,
+    ) -> Option<String> {
+        CountryClassifier {
+            side: AddressSide::Server,
+        }
+        .classify(record, self)
+    }
+
+    pub fn classify_client_city(&self, record: &crate::parse::ObservationRecord) -> Option<String> {
+        CityClassifier {
+            side: AddressSide::Client,
+        }
+        .classify(record, self)
+    }
+
+    pub fn classify_server_city(&self, record: &crate::parse::ObservationRecord) -> Option<String> {
+        CityClassifier {
+            side: AddressSide::Server,
+        }
+        .classify(record, self)
+    }
+
+    pub fn classify_client_group(
+        &self,
+        map_name: &str,
+        record: &crate::parse::ObservationRecord,
+    ) -> String {
+        ClientGroupClassifier {
+            map_name: map_name.to_string(),
+        }
+        .classify(record, self)
+        .unwrap_or_else(|| UNMATCHED_GROUP_LABEL.into())
+    }
+
     pub fn asn_label(&self, ip_bytes: &[u8]) -> Option<String> {
-        self.lookup_asn(ip_bytes)
-            .map(|snap| format_asn(&snap))
+        self.lookup_asn(ip_bytes).map(|snap| format_asn(&snap))
     }
 
     pub fn country_label(&self, ip_bytes: &[u8]) -> Option<String> {
@@ -201,7 +264,13 @@ impl EnrichHub {
         let mut out = Vec::new();
         if needs_asn {
             if let Some(db) = &self.asn_db {
-                if let Some(msg) = db.missing_notice() {
+                if !db.is_available() {
+                    let msg = db.missing_notice().unwrap_or_else(|| {
+                        format!(
+                            "enrichment asn database not found at {}",
+                            db.path().display()
+                        )
+                    });
                     if db.mark_missing_logged() {
                         out.push(msg);
                     }
@@ -215,7 +284,13 @@ impl EnrichHub {
         }
         if needs_geo {
             if let Some(db) = &self.geo_db {
-                if let Some(msg) = db.missing_notice() {
+                if !db.is_available() {
+                    let msg = db.missing_notice().unwrap_or_else(|| {
+                        format!(
+                            "enrichment geo database not found at {}",
+                            db.path().display()
+                        )
+                    });
                     if db.mark_missing_logged() {
                         out.push(msg);
                     }

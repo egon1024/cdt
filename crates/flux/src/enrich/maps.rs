@@ -29,7 +29,13 @@ impl CidrMap {
             };
             let label = parts
                 .next()
-                .ok_or_else(|| format!("{}:{}: expected \"prefix label\"", path.display(), line_no + 1))?
+                .ok_or_else(|| {
+                    format!(
+                        "{}:{}: expected \"prefix label\"",
+                        path.display(),
+                        line_no + 1
+                    )
+                })?
                 .to_string();
             if let Ok(net) = prefix.parse::<Ipv4Net>() {
                 v4.push((net, label));
@@ -43,8 +49,8 @@ impl CidrMap {
                 ));
             }
         }
-        v4.sort_by(|a, b| b.0.prefix_len().cmp(&a.0.prefix_len()));
-        v6.sort_by(|a, b| b.0.prefix_len().cmp(&a.0.prefix_len()));
+        v4.sort_by_key(|a| std::cmp::Reverse(a.0.prefix_len()));
+        v6.sort_by_key(|a| std::cmp::Reverse(a.0.prefix_len()));
         Ok(Self {
             name: name.into(),
             v4,
@@ -73,7 +79,8 @@ fn longest_v4_label(nets: &[(Ipv4Net, String)], ip: Ipv4Addr) -> &str {
             best = Some((net, label.as_str()));
         }
     }
-    best.map(|(_, label)| label).unwrap_or(UNMATCHED_GROUP_LABEL)
+    best.map(|(_, label)| label)
+        .unwrap_or(UNMATCHED_GROUP_LABEL)
 }
 
 fn longest_v6_label(nets: &[(Ipv6Net, String)], ip: Ipv6Addr) -> &str {
@@ -89,7 +96,8 @@ fn longest_v6_label(nets: &[(Ipv6Net, String)], ip: Ipv6Addr) -> &str {
             best = Some((net, label.as_str()));
         }
     }
-    best.map(|(_, label)| label).unwrap_or(UNMATCHED_GROUP_LABEL)
+    best.map(|(_, label)| label)
+        .unwrap_or(UNMATCHED_GROUP_LABEL)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -169,14 +177,8 @@ mod tests {
             ],
             v6: Vec::new(),
         };
-        assert_eq!(
-            map.label_for("10.1.2.3".parse().unwrap()),
-            "lab"
-        );
-        assert_eq!(
-            map.label_for("10.9.9.9".parse().unwrap()),
-            "office"
-        );
+        assert_eq!(map.label_for("10.1.2.3".parse().unwrap()), "lab");
+        assert_eq!(map.label_for("10.9.9.9".parse().unwrap()), "office");
         assert_eq!(
             map.label_for("192.0.2.1".parse().unwrap()),
             UNMATCHED_GROUP_LABEL

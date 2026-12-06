@@ -41,10 +41,7 @@ pub fn load_enrichment_defaults(path: &Path) -> EnrichmentConfigDefaults {
     }
 }
 
-pub fn merge_enrichment_defaults(
-    asn_db: &mut Option<PathBuf>,
-    geo_db: &mut Option<PathBuf>,
-) {
+pub fn merge_enrichment_defaults(asn_db: &mut Option<PathBuf>, geo_db: &mut Option<PathBuf>) {
     let Some(path) = default_flux_yaml_path() else {
         return;
     };

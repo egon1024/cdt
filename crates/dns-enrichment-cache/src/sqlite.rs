@@ -125,12 +125,7 @@ impl SqliteEnrichmentCache {
         Ok(deleted)
     }
 
-    pub fn get_asn(
-        &self,
-        ip: IpAddr,
-        profile: &MmdbProfile,
-        now_unix: i64,
-    ) -> Option<AsnSnapshot> {
+    pub fn get_asn(&self, ip: IpAddr, profile: &MmdbProfile, now_unix: i64) -> Option<AsnSnapshot> {
         self.get_json_row("asn_cache", ip, &profile.profile_hash(), now_unix)
     }
 
@@ -151,12 +146,7 @@ impl SqliteEnrichmentCache {
         )
     }
 
-    pub fn get_geo(
-        &self,
-        ip: IpAddr,
-        profile: &MmdbProfile,
-        now_unix: i64,
-    ) -> Option<GeoSnapshot> {
+    pub fn get_geo(&self, ip: IpAddr, profile: &MmdbProfile, now_unix: i64) -> Option<GeoSnapshot> {
         self.get_json_row("geo_cache", ip, &profile.profile_hash(), now_unix)
     }
 
@@ -180,7 +170,9 @@ impl SqliteEnrichmentCache {
     pub fn asn_stats(&self) -> Result<usize> {
         let guard = self.conn.lock().expect("sqlite lock");
         let entries = guard
-            .query_row("SELECT COUNT(*) FROM asn_cache", [], |row| row.get::<_, i64>(0))
+            .query_row("SELECT COUNT(*) FROM asn_cache", [], |row| {
+                row.get::<_, i64>(0)
+            })
             .map_err(|error| EnrichmentCacheError::Database(error.to_string()))?
             as usize;
         Ok(entries)
@@ -393,13 +385,8 @@ mod tests {
             country: Some("US".into()),
             city: Some("Mountain View".into()),
         };
-        cache
-            .put_geo(ip, &geo_profile, &geo, now)
-            .expect("put geo");
-        assert_eq!(
-            cache.get_geo(ip, &geo_profile, now).as_ref(),
-            Some(&geo)
-        );
+        cache.put_geo(ip, &geo_profile, &geo, now).expect("put geo");
+        assert_eq!(cache.get_geo(ip, &geo_profile, now).as_ref(), Some(&geo));
         assert_eq!(cache.asn_stats().expect("stats"), 1);
     }
 

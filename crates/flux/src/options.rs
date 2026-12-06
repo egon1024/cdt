@@ -678,10 +678,12 @@ fn parse_plus_option(
         }
         "cidr-map" | "csv-map" => {
             let v = require_value(key, value)?;
-            let (name, path) = v.split_once(':').ok_or_else(|| OptionsError::InvalidValue {
-                name: key.into(),
-                detail: "expected name:path".into(),
-            })?;
+            let (name, path) = v
+                .split_once(':')
+                .ok_or_else(|| OptionsError::InvalidValue {
+                    name: key.into(),
+                    detail: "expected name:path".into(),
+                })?;
             if name.is_empty() || path.is_empty() {
                 return Err(OptionsError::InvalidValue {
                     name: key.into(),

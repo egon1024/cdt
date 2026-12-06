@@ -25,7 +25,9 @@ pub fn replay_file_scaled(
     let replay_started = std::time::Instant::now();
     let filter = options.compile_filter(&NoopResolver)?;
     let enrich_hub = options.build_enrich_hub()?;
-    options.enrichment_notices(enrich_hub.as_ref()).emit_stderr();
+    options
+        .enrichment_notices(enrich_hub.as_ref())
+        .emit_stderr();
     let eval_ctx = options.build_eval_context(&NoopResolver, Some(enrich_hub.clone()));
     let mut source = open_packet_source(Some(path))?;
     let mut agg = Aggregator::new(

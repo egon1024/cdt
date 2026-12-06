@@ -450,12 +450,12 @@ fn accumulate_record(
             e.response_count += 1;
         }
         if let Some(hub) = ctx.enrich.as_deref() {
-            if let Some(label) = hub.asn_label(r.initiator_ip()) {
+            if let Some(label) = hub.classify_client_asn(r) {
                 let entry = c.latency_client_asn.entry(label).or_default();
                 entry.hist.record(r.latency_ms);
                 entry.response_count += 1;
             }
-            if let Some(label) = hub.asn_label(r.responder_ip()) {
+            if let Some(label) = hub.classify_server_asn(r) {
                 let entry = c.latency_server_asn.entry(label).or_default();
                 entry.hist.record(r.latency_ms);
                 entry.response_count += 1;
@@ -463,31 +463,27 @@ fn accumulate_record(
         }
     }
     if let Some(hub) = ctx.enrich.as_deref() {
-        if let Some(label) = hub.asn_label(r.initiator_ip()) {
+        if let Some(label) = hub.classify_client_asn(r) {
             add_into(&mut c.client_asn, label, 1);
         }
-        if let Some(label) = hub.asn_label(r.responder_ip()) {
+        if let Some(label) = hub.classify_server_asn(r) {
             add_into(&mut c.server_asn, label, 1);
         }
-        if let Some(label) = hub.country_label(r.initiator_ip()) {
+        if let Some(label) = hub.classify_client_country(r) {
             add_into(&mut c.client_country, label, 1);
         }
-        if let Some(label) = hub.country_label(r.responder_ip()) {
+        if let Some(label) = hub.classify_server_country(r) {
             add_into(&mut c.server_country, label, 1);
         }
-        if let Some(label) = hub.city_label(r.initiator_ip()) {
+        if let Some(label) = hub.classify_client_city(r) {
             add_into(&mut c.client_city, label, 1);
         }
-        if let Some(label) = hub.city_label(r.responder_ip()) {
+        if let Some(label) = hub.classify_server_city(r) {
             add_into(&mut c.server_city, label, 1);
         }
         for map_name in hub.cidr_map_names() {
-            let label = hub.client_group_label(map_name, r.initiator_ip());
-            add_into(
-                &mut c.groups,
-                (map_name.to_string(), label),
-                1,
-            );
+            let label = hub.classify_client_group(map_name, r);
+            add_into(&mut c.groups, (map_name.to_string(), label), 1);
         }
     }
     if r.qr {

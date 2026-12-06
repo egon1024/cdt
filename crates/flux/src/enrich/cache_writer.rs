@@ -42,7 +42,8 @@ impl CacheWriterHandle {
         let path = db_path
             .map(|p| p.to_path_buf())
             .unwrap_or_else(default_enrichment_db_path);
-        let cache = SqliteEnrichmentCache::open(&path).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let cache =
+            SqliteEnrichmentCache::open(&path).map_err(|e| std::io::Error::other(e.to_string()))?;
         let (tx, rx) = bounded(4096);
         let join = std::thread::Builder::new()
             .name("flux-enrich-cache".into())

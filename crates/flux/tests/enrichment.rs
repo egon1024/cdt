@@ -17,10 +17,7 @@ fn write_test_asn_mmdb(path: &std::path::Path, ip: Ipv4Addr, asn: u32, org: &str
             net,
             Value::map([
                 ("autonomous_system_number", Value::from(asn)),
-                (
-                    "autonomous_system_organization",
-                    Value::from(org),
-                ),
+                ("autonomous_system_organization", Value::from(org)),
             ]),
         )
         .expect("insert");
@@ -34,16 +31,10 @@ fn write_test_city_mmdb(path: &std::path::Path, ip: Ipv4Addr, country: &str, cit
         .insert_value(
             net,
             Value::map([
-                (
-                    "country",
-                    Value::map([("iso_code", Value::from(country))]),
-                ),
+                ("country", Value::map([("iso_code", Value::from(country))])),
                 (
                     "city",
-                    Value::map([(
-                        "names",
-                        Value::map([("en", Value::from(city))]),
-                    )]),
+                    Value::map([("names", Value::map([("en", Value::from(city))]))]),
                 ),
             ]),
         )
@@ -145,9 +136,14 @@ fn cidr_client_group_view_unmatched_row() {
     let dir = TempDir::new().expect("tempdir");
     let map_path = dir.path().join("groups.cidr");
     std::fs::write(&map_path, "10.0.0.0/8 office\n").expect("write cidr");
-    let hub =
-        flux::enrich::EnrichHub::build(None, None, vec![("groups".into(), map_path)], Vec::new(), false)
-            .expect("hub");
+    let hub = flux::enrich::EnrichHub::build(
+        None,
+        None,
+        vec![("groups".into(), map_path)],
+        Vec::new(),
+        false,
+    )
+    .expect("hub");
     let ctx = EvalContext {
         enrich: Some(hub.clone()),
         ..EvalContext::default()
@@ -172,33 +168,39 @@ fn enrich_cache_writer_persists_asn_rows() {
     let client = Ipv4Addr::new(203, 0, 113, 55);
     write_test_asn_mmdb(&asn_path, client, 64500, "Cache ASN");
 
-    let hub_on = flux::enrich::EnrichHub::build(
-        Some(asn_path.clone()),
-        None,
-        Vec::new(),
-        Vec::new(),
-        true,
-    )
-    .expect("hub");
+    let hub_on =
+        flux::enrich::EnrichHub::build(Some(asn_path.clone()), None, Vec::new(), Vec::new(), true)
+            .expect("hub");
     let ctx = EvalContext {
         enrich: Some(hub_on.clone()),
         ..EvalContext::default()
     };
     let rec = sample_record(client.octets(), Ipv4Addr::new(1, 1, 1, 1).octets());
-    let _ = build_counts_filtered(std::slice::from_ref(&rec), &[], &CompiledFilter::default(), &ctx);
+    let _ = build_counts_filtered(
+        std::slice::from_ref(&rec),
+        &[],
+        &CompiledFilter::default(),
+        &ctx,
+    );
     hub_on.shutdown();
 
     let cache = SqliteEnrichmentCache::open(&db_path).expect("open cache");
     let before = cache.asn_stats().expect("stats");
     assert!(before >= 1, "expected asn_cache rows, got {before}");
 
-    let hub_off = flux::enrich::EnrichHub::build(Some(asn_path), None, Vec::new(), Vec::new(), false)
-        .expect("hub off");
+    let hub_off =
+        flux::enrich::EnrichHub::build(Some(asn_path), None, Vec::new(), Vec::new(), false)
+            .expect("hub off");
     let ctx2 = EvalContext {
         enrich: Some(hub_off.clone()),
         ..EvalContext::default()
     };
-    let _ = build_counts_filtered(std::slice::from_ref(&rec), &[], &CompiledFilter::default(), &ctx2);
+    let _ = build_counts_filtered(
+        std::slice::from_ref(&rec),
+        &[],
+        &CompiledFilter::default(),
+        &ctx2,
+    );
     hub_off.shutdown();
     let after = cache.asn_stats().expect("stats");
     assert_eq!(after, before);
