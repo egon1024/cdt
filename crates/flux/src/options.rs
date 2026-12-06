@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -840,6 +841,31 @@ fn parse_time_bound(s: &str) -> Result<f64, OptionsError> {
     })
 }
 
+/// Map Unicode dash/minus characters and underscores so view tokens match ASCII `client-asn` spellings.
+fn normalize_view_token(part: &str) -> Cow<'_, str> {
+    let needs_fold = part.contains('_')
+        || part.chars().any(|c| {
+            matches!(
+                c,
+                '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2013}' | '\u{2014}' | '\u{2212}'
+            )
+        });
+    if !needs_fold {
+        return Cow::Borrowed(part);
+    }
+    let mut out = String::with_capacity(part.len());
+    for ch in part.chars() {
+        match ch {
+            '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2013}' | '\u{2014}' | '\u{2212}' => {
+                out.push('-')
+            }
+            '_' => out.push('-'),
+            c => out.push(c),
+        }
+    }
+    Cow::Owned(out)
+}
+
 fn parse_view_list(s: &str) -> Result<Vec<ViewId>, OptionsError> {
     let mut out = Vec::new();
     for part in s.split(',') {
@@ -847,7 +873,8 @@ fn parse_view_list(s: &str) -> Result<Vec<ViewId>, OptionsError> {
         if part.is_empty() {
             continue;
         }
-        let id = match part {
+        let part = normalize_view_token(part);
+        let id = match part.as_ref() {
             "src" | "sources" => ViewId::Sources,
             "dst" | "destinations" => ViewId::Destinations,
             "qtype" => ViewId::Qtype,
@@ -950,6 +977,25 @@ mod tests {
     fn views_parsing() {
         let o = FluxOptions::parse(&["+views=src,qtype,2".into()]).unwrap();
         assert_eq!(o.batch_views.len(), 3);
+    }
+
+    #[test]
+    fn views_parse_enrichment_names() {
+        let o = FluxOptions::parse(&[
+            "+views=client-asn,server-country,group:offices,latency-server-asn".into(),
+        ])
+        .unwrap();
+        assert_eq!(o.batch_views.len(), 4);
+        assert!(matches!(o.batch_views[0], ViewId::ClientAsn));
+        assert!(matches!(o.batch_views[1], ViewId::ServerCountry));
+        assert!(matches!(o.batch_views[2], ViewId::Group(ref n) if n == "offices"));
+        assert!(matches!(o.batch_views[3], ViewId::LatencyServerAsn));
+    }
+
+    #[test]
+    fn views_normalize_unicode_hyphens_and_underscores() {
+        let o = FluxOptions::parse(&["+views=client\u{2010}asn,client_asn".into()]).unwrap();
+        assert_eq!(o.batch_views, vec![ViewId::ClientAsn, ViewId::ClientAsn]);
     }
 
     #[test]
