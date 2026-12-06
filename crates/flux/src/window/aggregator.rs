@@ -363,6 +363,7 @@ mod tests {
                 op: crate::filter::CompareOp::Eq,
                 values: Vec::new(),
                 regex: None,
+                map_name: None,
             }),
             "no-malformed",
             QrSelection::Both,

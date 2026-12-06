@@ -40,6 +40,10 @@ regex = "1.11"
 serde.workspace = true
 serde_yaml = { workspace = true }
 ipnet = "2.10"
+maxminddb = "0.33.0"
+lru = "0.19.2"
+dns-enrichment-cache = { path = "../dns-enrichment-cache" }
+directories.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
@@ -49,4 +53,6 @@ default = ["tui"]
 tui = []
 
 [dev-dependencies]
+mmdb-writer = "0.1.0"
+ipnet = "2.10"
 tempfile = "3.14"

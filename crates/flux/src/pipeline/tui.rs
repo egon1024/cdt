@@ -97,15 +97,15 @@ impl TickRateTracker {
         counts: &crate::view::ViewCounts,
     ) -> Option<HashMap<String, u64>> {
         if self.view != view || self.prev.is_empty() {
-            self.view = view;
-            self.prev = rows_for_view(counts, view, show_no_ede)
+            self.prev = rows_for_view(counts, &view, show_no_ede)
                 .into_iter()
                 .collect();
+            self.view = view;
             self.frame = total_packets;
             return None;
         }
         let prior = self.prev.clone();
-        self.prev = rows_for_view(counts, view, show_no_ede)
+        self.prev = rows_for_view(counts, &view, show_no_ede)
             .into_iter()
             .collect();
         self.frame = total_packets;
@@ -162,7 +162,10 @@ pub fn run_live(
         .unwrap_or(1);
     let fanout_group = cap.fanout_group;
     let filter = options.compile_filter(&NoopResolver)?;
-    let eval_ctx = options.build_eval_context(&NoopResolver);
+    let enrich_hub = options.build_enrich_hub()?;
+    let enrichment_notices = options.enrichment_notices(enrich_hub.as_ref());
+    enrichment_notices.emit_stderr();
+    let eval_ctx = options.build_eval_context(&NoopResolver, Some(enrich_hub.clone()));
     let mut agg = Aggregator::new(
         options.window.clone(),
         options.late_grace,
@@ -398,6 +401,7 @@ pub fn run_live(
     }
     disable_raw_mode()?;
     term.backend_mut().execute(LeaveAlternateScreen)?;
+    enrich_hub.shutdown();
     Ok(())
 }
 
@@ -611,7 +615,7 @@ fn draw_live_frame(
     let table_width = term.size()?.width.saturating_sub(4).max(32);
     let tick_prev = if options.rate_mode == RateMode::Tick {
         tick_rate.prev_for(
-            *view,
+            view.clone(),
             agg.counters.packets,
             options.ede_show_no_ede,
             &agg.window_totals,
@@ -620,7 +624,7 @@ fn draw_live_frame(
         None
     };
     let format_key = ViewFormatKey {
-        view: *view,
+        view: view.clone(),
         width: table_width,
         packets: agg.counters.packets,
         filter_generation: agg.filter_generation,
@@ -642,7 +646,7 @@ fn draw_live_frame(
     let main_text = view_format_cache.format(format_key, || {
         format_batch_tables(
             &agg.window_totals,
-            &[*view],
+            std::slice::from_ref(view),
             options.batch_limit,
             total,
             options.key_cap,

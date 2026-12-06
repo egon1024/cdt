@@ -136,6 +136,7 @@ fn field_set(field: FieldId, values: &[&str]) -> FieldCond {
         op: CompareOp::Set,
         values: values.iter().map(|s| (*s).to_string()).collect(),
         regex: None,
+        map_name: None,
     }
 }
 
@@ -146,6 +147,7 @@ fn field_bool(field: FieldId, _value: bool) -> FieldCond {
         op: CompareOp::Eq,
         values: Vec::new(),
         regex: None,
+        map_name: None,
     }
 }
 

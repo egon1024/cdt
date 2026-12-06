@@ -60,6 +60,8 @@ pub struct FieldCond {
     pub op: CompareOp,
     pub values: Vec<String>,
     pub regex: Option<Arc<Regex>>,
+    /// Named CIDR/CSV map for [`FieldId::ClientGroup`] filters (`+client-group:name=value`).
+    pub map_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,13 @@ pub enum FieldId {
     Unanswered,
     TcRetry,
     Preset,
+    ClientAsn,
+    ServerAsn,
+    ClientCountry,
+    ServerCountry,
+    ClientCity,
+    ServerCity,
+    ClientGroup,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,10 +120,21 @@ pub enum CompareOp {
     Set,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct EvalContext {
     pub endpoints: EndpointIndex,
     pub unknown_tlds: Vec<String>,
+    pub enrich: Option<std::sync::Arc<crate::enrich::EnrichHub>>,
+}
+
+impl std::fmt::Debug for EvalContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EvalContext")
+            .field("endpoints", &self.endpoints)
+            .field("unknown_tlds", &self.unknown_tlds)
+            .field("enrich", &self.enrich.as_ref().map(|_| "<hub>"))
+            .finish()
+    }
 }
 
 pub trait FilterPredicate: Send + Sync {
@@ -283,7 +303,55 @@ fn eval_field(
         FieldId::Unanswered => eval_bool(cond, record.unanswered),
         FieldId::TcRetry => eval_bool(cond, record.tc_retry),
         FieldId::Preset => true,
+        FieldId::ClientAsn => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
+            h.asn_label(record.initiator_ip())
+        }),
+        FieldId::ServerAsn => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
+            h.asn_label(record.responder_ip())
+        }),
+        FieldId::ClientCountry => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
+            h.country_label(record.initiator_ip())
+        }),
+        FieldId::ServerCountry => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
+            h.country_label(record.responder_ip())
+        }),
+        FieldId::ClientCity => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
+            h.city_label(record.initiator_ip())
+        }),
+        FieldId::ServerCity => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
+            h.city_label(record.responder_ip())
+        }),
+        FieldId::ClientGroup => eval_client_group(cond, record, ctx.enrich.as_deref()),
     }
+}
+
+fn eval_enrich_string(
+    cond: &FieldCond,
+    hub: Option<&crate::enrich::EnrichHub>,
+    lookup: impl FnOnce(&crate::enrich::EnrichHub) -> Option<String>,
+) -> bool {
+    let Some(hub) = hub else {
+        return false;
+    };
+    let Some(value) = lookup(hub) else {
+        return false;
+    };
+    eval_string_set(cond, &value)
+}
+
+fn eval_client_group(
+    cond: &FieldCond,
+    record: &ObservationRecord,
+    hub: Option<&crate::enrich::EnrichHub>,
+) -> bool {
+    let Some(hub) = hub else {
+        return false;
+    };
+    let Some(map_name) = cond.map_name.as_deref() else {
+        return false;
+    };
+    let label = hub.client_group_label(map_name, record.initiator_ip());
+    eval_string_set(cond, &label)
 }
 
 fn eval_qname(cond: &FieldCond, qname: &str) -> bool {
@@ -489,6 +557,7 @@ mod tests {
             op: CompareOp::Eq,
             values: values.iter().map(|v| v.to_string()).collect(),
             regex: None,
+            map_name: None,
         })
     }
 
@@ -566,6 +635,7 @@ mod tests {
                 op: CompareOp::Set,
                 values: vec!["A".into(), "AAAA".into()],
                 regex: None,
+                map_name: None,
             }),
             Predicate::Field(FieldCond {
                 field: FieldId::Rcode,
@@ -573,6 +643,7 @@ mod tests {
                 op: CompareOp::Set,
                 values: vec!["RCODE3".into()],
                 regex: None,
+                map_name: None,
             }),
         ]);
         let rec = sample_record(true, "a.b.example.com.");
@@ -597,6 +668,7 @@ mod tests {
             op: CompareOp::Set,
             values: vec!["PTR".into()],
             regex: None,
+            map_name: None,
         });
         assert!(evaluate_predicate(&neg, &rec, &[], &EvalContext::default()));
     }
@@ -609,6 +681,7 @@ mod tests {
             op: CompareOp::Suffix,
             values: vec!["example.com".into()],
             regex: None,
+            map_name: None,
         });
         let rec = sample_record(false, "a.b.example.com.");
         assert!(evaluate_predicate(

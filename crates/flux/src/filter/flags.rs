@@ -61,6 +61,7 @@ fn parse_one_flag(rest: &str) -> Result<Option<Predicate>, FilterParseError> {
         op: op.unwrap_or(CompareOp::Set),
         values: Vec::new(),
         regex: None,
+        map_name: None,
     };
     if let Some(values) = value_part {
         cond.values = values
@@ -80,6 +81,12 @@ fn parse_one_flag(rest: &str) -> Result<Option<Predicate>, FilterParseError> {
     }
     if matches!(cond.field, FieldId::WireLen | FieldId::LatencyMs) {
         cond.op = op.unwrap_or(CompareOp::Gt);
+    }
+    if cond.field == FieldId::ClientGroup {
+        cond.map_name = field_part
+            .strip_prefix("client-group:")
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
     }
     Ok(Some(Predicate::Field(cond)))
 }
@@ -129,6 +136,13 @@ fn map_field(name: &str) -> Result<Option<FieldId>, FilterParseError> {
         "transport" | "udp" | "tcp" => FieldId::Transport,
         "iface" => FieldId::Iface,
         "vlan" => FieldId::Vlan,
+        "client-asn" => FieldId::ClientAsn,
+        "server-asn" => FieldId::ServerAsn,
+        "client-country" => FieldId::ClientCountry,
+        "server-country" => FieldId::ServerCountry,
+        "client-city" => FieldId::ClientCity,
+        "server-city" => FieldId::ServerCity,
+        name if name.starts_with("client-group:") => FieldId::ClientGroup,
         _ => return Ok(None),
     };
     Ok(Some(id))

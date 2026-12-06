@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use thiserror::Error;
@@ -65,6 +66,11 @@ pub struct FluxOptions {
     pub dedup_window: Duration,
     pub rate_mode: RateMode,
     pub view_sort: ViewSort,
+    pub asn_db: Option<PathBuf>,
+    pub geo_db: Option<PathBuf>,
+    pub enrich_cache: bool,
+    pub cidr_maps: Vec<(String, PathBuf)>,
+    pub csv_maps: Vec<(String, PathBuf)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -101,7 +107,7 @@ pub enum LatePolicy {
     Drop,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ViewId {
     Sources,
     Destinations,
@@ -118,6 +124,15 @@ pub enum ViewId {
     LatencyDst,
     LatencySrc,
     LatencyQtype,
+    LatencyClientAsn,
+    LatencyServerAsn,
+    ClientAsn,
+    ServerAsn,
+    ClientCountry,
+    ServerCountry,
+    ClientCity,
+    ServerCity,
+    Group(String),
 }
 
 #[derive(Debug, Clone)]
@@ -192,6 +207,11 @@ impl Default for FluxOptions {
             dedup_window: Duration::from_millis(5),
             rate_mode: RateMode::Window,
             view_sort: ViewSort::Count,
+            asn_db: None,
+            geo_db: None,
+            enrich_cache: true,
+            cidr_maps: Vec::new(),
+            csv_maps: Vec::new(),
         }
     }
 }
@@ -199,6 +219,7 @@ impl Default for FluxOptions {
 impl FluxOptions {
     pub fn parse(tokens: &[String]) -> Result<Self, OptionsError> {
         let mut opts = Self::default();
+        crate::enrich::config::merge_enrichment_defaults(&mut opts.asn_db, &mut opts.geo_db);
         let mut from_file = false;
         let mut passthrough_filters: Vec<String> = Vec::new();
         for tok in tokens {
@@ -634,6 +655,46 @@ fn parse_plus_option(
                 }
             };
         }
+        "asn-db" => {
+            let v = require_value(key, value)?;
+            opts.asn_db = Some(PathBuf::from(v));
+        }
+        "geo-db" => {
+            let v = require_value(key, value)?;
+            opts.geo_db = Some(PathBuf::from(v));
+        }
+        "enrich-cache" => {
+            let v = require_value(key, value)?;
+            opts.enrich_cache = match v {
+                "on" | "true" | "1" => true,
+                "off" | "false" | "0" => false,
+                _ => {
+                    return Err(OptionsError::InvalidValue {
+                        name: key.into(),
+                        detail: "expected on or off".into(),
+                    });
+                }
+            };
+        }
+        "cidr-map" | "csv-map" => {
+            let v = require_value(key, value)?;
+            let (name, path) = v.split_once(':').ok_or_else(|| OptionsError::InvalidValue {
+                name: key.into(),
+                detail: "expected name:path".into(),
+            })?;
+            if name.is_empty() || path.is_empty() {
+                return Err(OptionsError::InvalidValue {
+                    name: key.into(),
+                    detail: "expected name:path".into(),
+                });
+            }
+            let entry = (name.to_string(), PathBuf::from(path));
+            if key == "cidr-map" {
+                opts.cidr_maps.push(entry);
+            } else {
+                opts.csv_maps.push(entry);
+            }
+        }
         _ if filter_field_key(key) => {}
         _ if key.is_empty() && matches!(value, None | Some("") | Some("-")) => {
             opts.events = EventsMode::Stdout;
@@ -688,7 +749,7 @@ fn default_max_flow_threads() -> u32 {
 }
 
 /// Field name for a `+` filter flag, matching `filter::flags` parsing (`!=`, comparisons, `=`).
-fn filter_field_name_in_plus(rest: &str) -> &str {
+pub(crate) fn filter_field_name_in_plus(rest: &str) -> &str {
     let body = if let Some(b) = rest.strip_prefix("no") {
         b
     } else {
@@ -710,6 +771,9 @@ fn filter_field_name_in_plus(rest: &str) -> &str {
 }
 
 fn filter_field_key(key: &str) -> bool {
+    if key.starts_with("client-group:") {
+        return true;
+    }
     matches!(
         key,
         "qname"
@@ -739,6 +803,12 @@ fn filter_field_key(key: &str) -> bool {
             | "tcp"
             | "iface"
             | "vlan"
+            | "client-asn"
+            | "server-asn"
+            | "client-country"
+            | "server-country"
+            | "client-city"
+            | "server-city"
     )
 }
 
@@ -796,6 +866,23 @@ fn parse_view_list(s: &str) -> Result<Vec<ViewId>, OptionsError> {
                 })?;
                 ViewId::QnameLevel(level)
             }
+            _ if let Some(name) = part.strip_prefix("group:") => {
+                if name.is_empty() {
+                    return Err(OptionsError::InvalidValue {
+                        name: "views".into(),
+                        detail: part.into(),
+                    });
+                }
+                ViewId::Group(name.to_string())
+            }
+            "client-asn" => ViewId::ClientAsn,
+            "server-asn" => ViewId::ServerAsn,
+            "client-country" => ViewId::ClientCountry,
+            "server-country" => ViewId::ServerCountry,
+            "client-city" => ViewId::ClientCity,
+            "server-city" => ViewId::ServerCity,
+            "latency-client-asn" => ViewId::LatencyClientAsn,
+            "latency-server-asn" => ViewId::LatencyServerAsn,
             _ => {
                 return Err(OptionsError::InvalidValue {
                     name: "views".into(),

@@ -34,6 +34,15 @@ pub struct ViewCounts {
     pub latency_dst: FastMap<String, LatencyKeyStats>,
     pub latency_src: FastMap<String, LatencyKeyStats>,
     pub latency_qtype: FastMap<String, LatencyKeyStats>,
+    pub client_asn: FastMap<String, u64>,
+    pub server_asn: FastMap<String, u64>,
+    pub client_country: FastMap<String, u64>,
+    pub server_country: FastMap<String, u64>,
+    pub client_city: FastMap<String, u64>,
+    pub server_city: FastMap<String, u64>,
+    pub groups: FastMap<(String, String), u64>,
+    pub latency_client_asn: FastMap<String, LatencyKeyStats>,
+    pub latency_server_asn: FastMap<String, LatencyKeyStats>,
 }
 
 /// IP address bytes as a map key; formatted only when a slice's counts become `ViewCounts`.
@@ -91,6 +100,15 @@ struct KeyedCounts {
     latency_dst: FastMap<IpKey, LatencyKeyStats>,
     latency_src: FastMap<IpKey, LatencyKeyStats>,
     latency_qtype: FastMap<u16, LatencyKeyStats>,
+    client_asn: FastMap<String, u64>,
+    server_asn: FastMap<String, u64>,
+    client_country: FastMap<String, u64>,
+    server_country: FastMap<String, u64>,
+    client_city: FastMap<String, u64>,
+    server_city: FastMap<String, u64>,
+    groups: FastMap<(String, String), u64>,
+    latency_client_asn: FastMap<String, LatencyKeyStats>,
+    latency_server_asn: FastMap<String, LatencyKeyStats>,
 }
 
 fn add_into<K: std::hash::Hash + Eq>(dst: &mut FastMap<K, u64>, key: K, n: u64) {
@@ -155,6 +173,15 @@ impl KeyedCounts {
         for (k, s) in &self.latency_qtype {
             add_latency_into(&mut v.latency_qtype, crate::qtype::qtype_label(*k), s);
         }
+        v.client_asn = self.client_asn;
+        v.server_asn = self.server_asn;
+        v.client_country = self.client_country;
+        v.server_country = self.server_country;
+        v.client_city = self.client_city;
+        v.server_city = self.server_city;
+        v.groups = self.groups;
+        v.latency_client_asn = self.latency_client_asn;
+        v.latency_server_asn = self.latency_server_asn;
         v
     }
 }
@@ -186,6 +213,15 @@ impl ViewCounts {
         merge_latency_map(&mut self.latency_dst, &other.latency_dst);
         merge_latency_map(&mut self.latency_src, &other.latency_src);
         merge_latency_map(&mut self.latency_qtype, &other.latency_qtype);
+        merge_map(&mut self.client_asn, &other.client_asn);
+        merge_map(&mut self.server_asn, &other.server_asn);
+        merge_map(&mut self.client_country, &other.client_country);
+        merge_map(&mut self.server_country, &other.server_country);
+        merge_map(&mut self.client_city, &other.client_city);
+        merge_map(&mut self.server_city, &other.server_city);
+        merge_map(&mut self.groups, &other.groups);
+        merge_latency_map(&mut self.latency_client_asn, &other.latency_client_asn);
+        merge_latency_map(&mut self.latency_server_asn, &other.latency_server_asn);
     }
 
     pub fn merge_sub(&mut self, other: &ViewCounts) {
@@ -209,6 +245,15 @@ impl ViewCounts {
         sub_latency_map(&mut self.latency_dst, &other.latency_dst);
         sub_latency_map(&mut self.latency_src, &other.latency_src);
         sub_latency_map(&mut self.latency_qtype, &other.latency_qtype);
+        sub_map(&mut self.client_asn, &other.client_asn);
+        sub_map(&mut self.server_asn, &other.server_asn);
+        sub_map(&mut self.client_country, &other.client_country);
+        sub_map(&mut self.server_country, &other.server_country);
+        sub_map(&mut self.client_city, &other.client_city);
+        sub_map(&mut self.server_city, &other.server_city);
+        sub_map(&mut self.groups, &other.groups);
+        sub_latency_map(&mut self.latency_client_asn, &other.latency_client_asn);
+        sub_latency_map(&mut self.latency_server_asn, &other.latency_server_asn);
     }
 }
 
@@ -311,7 +356,7 @@ pub fn build_counts_filtered_with_qname(
             accumulate_unanswered(&mut c, r);
             if unanswered_population && record_matches_qr(r, qr) {
                 matched += 1;
-                accumulate_record(&mut c, r, arena, false, smart_qname);
+                accumulate_record(&mut c, r, arena, ctx, false, smart_qname);
             }
             continue;
         }
@@ -323,7 +368,7 @@ pub fn build_counts_filtered_with_qname(
             continue;
         }
         matched += 1;
-        accumulate_record(&mut c, r, arena, false, smart_qname);
+        accumulate_record(&mut c, r, arena, ctx, false, smart_qname);
     }
     (
         c.into_view_counts(),
@@ -369,6 +414,7 @@ fn accumulate_record(
     c: &mut KeyedCounts,
     r: &ObservationRecord,
     arena: &[u8],
+    ctx: &EvalContext,
     split_ede_extra: bool,
     smart_qname: bool,
 ) {
@@ -402,6 +448,46 @@ fn accumulate_record(
         ] {
             e.hist.record(r.latency_ms);
             e.response_count += 1;
+        }
+        if let Some(hub) = ctx.enrich.as_deref() {
+            if let Some(label) = hub.asn_label(r.initiator_ip()) {
+                let entry = c.latency_client_asn.entry(label).or_default();
+                entry.hist.record(r.latency_ms);
+                entry.response_count += 1;
+            }
+            if let Some(label) = hub.asn_label(r.responder_ip()) {
+                let entry = c.latency_server_asn.entry(label).or_default();
+                entry.hist.record(r.latency_ms);
+                entry.response_count += 1;
+            }
+        }
+    }
+    if let Some(hub) = ctx.enrich.as_deref() {
+        if let Some(label) = hub.asn_label(r.initiator_ip()) {
+            add_into(&mut c.client_asn, label, 1);
+        }
+        if let Some(label) = hub.asn_label(r.responder_ip()) {
+            add_into(&mut c.server_asn, label, 1);
+        }
+        if let Some(label) = hub.country_label(r.initiator_ip()) {
+            add_into(&mut c.client_country, label, 1);
+        }
+        if let Some(label) = hub.country_label(r.responder_ip()) {
+            add_into(&mut c.server_country, label, 1);
+        }
+        if let Some(label) = hub.city_label(r.initiator_ip()) {
+            add_into(&mut c.client_city, label, 1);
+        }
+        if let Some(label) = hub.city_label(r.responder_ip()) {
+            add_into(&mut c.server_city, label, 1);
+        }
+        for map_name in hub.cidr_map_names() {
+            let label = hub.client_group_label(map_name, r.initiator_ip());
+            add_into(
+                &mut c.groups,
+                (map_name.to_string(), label),
+                1,
+            );
         }
     }
     if r.qr {
@@ -438,7 +524,7 @@ fn accumulate_unanswered(c: &mut KeyedCounts, r: &ObservationRecord) {
     c.latency_qtype.entry(r.qtype).or_default().unanswered += 1;
 }
 
-pub fn rows_for_view(counts: &ViewCounts, view: ViewId, show_no_ede: bool) -> Vec<(String, u64)> {
+pub fn rows_for_view(counts: &ViewCounts, view: &ViewId, show_no_ede: bool) -> Vec<(String, u64)> {
     match view {
         ViewId::Sources => counts
             .sources
@@ -468,13 +554,13 @@ pub fn rows_for_view(counts: &ViewCounts, view: ViewId, show_no_ede: bool) -> Ve
         ViewId::QnameLevel(level) => counts
             .qname_levels
             .iter()
-            .filter(|((l, _), _)| *l == level)
+            .filter(|((l, _), _)| l == level)
             .map(|((_, name), v)| (name.clone(), *v))
             .collect(),
         ViewId::SrcXQname(level) => counts
             .src_x_qname
             .iter()
-            .filter(|((l, _, _), _)| *l == level)
+            .filter(|((l, _, _), _)| l == level)
             .map(|((_, src, lbl), v)| (format!("{src} × {lbl}"), *v))
             .collect(),
         ViewId::Ede => {
@@ -504,12 +590,49 @@ pub fn rows_for_view(counts: &ViewCounts, view: ViewId, show_no_ede: bool) -> Ve
             .map(|(k, v)| (k.clone(), *v))
             .collect(),
         ViewId::LatencyDst | ViewId::LatencySrc | ViewId::LatencyQtype => Vec::new(),
+        ViewId::ClientAsn => counts
+            .client_asn
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect(),
+        ViewId::ServerAsn => counts
+            .server_asn
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect(),
+        ViewId::ClientCountry => counts
+            .client_country
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect(),
+        ViewId::ServerCountry => counts
+            .server_country
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect(),
+        ViewId::ClientCity => counts
+            .client_city
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect(),
+        ViewId::ServerCity => counts
+            .server_city
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect(),
+        ViewId::Group(map_name) => counts
+            .groups
+            .iter()
+            .filter(|((name, _), _)| name == map_name)
+            .map(|((_, label), v)| (label.clone(), *v))
+            .collect(),
+        ViewId::LatencyClientAsn | ViewId::LatencyServerAsn => Vec::new(),
     }
 }
 
 pub fn counts_for_view(
     counts: &ViewCounts,
-    view: ViewId,
+    view: &ViewId,
     key_cap: usize,
     show_no_ede: bool,
 ) -> Vec<(String, u64)> {

@@ -68,12 +68,12 @@ pub fn format_batch_tables(
         replay_wall_secs: display.replay_wall_secs,
     };
     for view in views {
-        let title = view_title(*view);
+        let title = view_title(view);
         out.push_str(&render_table_header(&title, total, display));
-        if is_latency_view(*view) {
-            out.push_str(&format_latency_table(counts, *view, limit, terminal_width));
+        if is_latency_view(view) {
+            out.push_str(&format_latency_table(counts, view, limit, terminal_width));
         } else {
-            let mut rows = rows_for_view(counts, *view, show_no_ede);
+            let mut rows = rows_for_view(counts, view, show_no_ede);
             let mut rated: Vec<(String, u64, f64)> = rows
                 .drain(..)
                 .map(|(key, count)| {
@@ -196,7 +196,7 @@ pub fn truncate_key_left(name: &str, max_chars: usize) -> String {
     format!("…{tail}")
 }
 
-fn view_title(view: ViewId) -> String {
+fn view_title(view: &ViewId) -> String {
     match view {
         ViewId::Sources => "Sources".into(),
         ViewId::Destinations => "Destinations".into(),
@@ -213,19 +213,32 @@ fn view_title(view: ViewId) -> String {
         ViewId::LatencyDst => "Latency by destination".into(),
         ViewId::LatencySrc => "Latency by source".into(),
         ViewId::LatencyQtype => "Latency by qtype".into(),
+        ViewId::LatencyClientAsn => "Latency by client ASN".into(),
+        ViewId::LatencyServerAsn => "Latency by server ASN".into(),
+        ViewId::ClientAsn => "Client ASN".into(),
+        ViewId::ServerAsn => "Server ASN".into(),
+        ViewId::ClientCountry => "Client country".into(),
+        ViewId::ServerCountry => "Server country".into(),
+        ViewId::ClientCity => "Client city".into(),
+        ViewId::ServerCity => "Server city".into(),
+        ViewId::Group(name) => format!("Client group ({name})"),
     }
 }
 
-fn is_latency_view(view: ViewId) -> bool {
+fn is_latency_view(view: &ViewId) -> bool {
     matches!(
         view,
-        ViewId::LatencyDst | ViewId::LatencySrc | ViewId::LatencyQtype
+        ViewId::LatencyDst
+            | ViewId::LatencySrc
+            | ViewId::LatencyQtype
+            | ViewId::LatencyClientAsn
+            | ViewId::LatencyServerAsn
     )
 }
 
 fn format_latency_table(
     counts: &ViewCounts,
-    view: ViewId,
+    view: &ViewId,
     limit: usize,
     terminal_width: Option<u16>,
 ) -> String {
@@ -237,6 +250,8 @@ fn format_latency_table(
         ViewId::LatencyDst => &counts.latency_dst,
         ViewId::LatencySrc => &counts.latency_src,
         ViewId::LatencyQtype => &counts.latency_qtype,
+        ViewId::LatencyClientAsn => &counts.latency_client_asn,
+        ViewId::LatencyServerAsn => &counts.latency_server_asn,
         _ => return String::new(),
     };
     let mut rows: Vec<(&String, &LatencyKeyStats)> = map.iter().collect();
@@ -304,7 +319,8 @@ mod tests {
 
     #[test]
     fn latency_headers_align_with_values() {
-        let out = format_latency_table(&latency_counts(), ViewId::LatencyDst, 10, None);
+        let view = ViewId::LatencyDst;
+        let out = format_latency_table(&latency_counts(), &view, 10, None);
         let mut lines = out.lines();
         let header = lines.next().unwrap();
         for row in lines {
@@ -317,7 +333,8 @@ mod tests {
 
     #[test]
     fn latency_without_responses_shows_dash() {
-        let out = format_latency_table(&latency_counts(), ViewId::LatencyDst, 10, None);
+        let view = ViewId::LatencyDst;
+        let out = format_latency_table(&latency_counts(), &view, 10, None);
         let row = out.lines().find(|l| l.contains("192.0.2.99")).unwrap();
         assert!(!row.contains("0ms"), "{row}");
         let cols: Vec<_> = row.split_whitespace().collect();

@@ -119,6 +119,7 @@ fn field_from_yaml(key: &str, value: &serde_yaml::Value) -> Result<Predicate, Sa
         op: CompareOp::Set,
         values,
         regex: None,
+        map_name: None,
     }))
 }
 

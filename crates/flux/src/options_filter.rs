@@ -1,12 +1,16 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use crate::enrich::EnrichHub;
 use crate::filter::{
-    CompiledFilter, EndpointIndex, EndpointResolver, EvalContext, Predicate, build_compiled,
-    compile_saved_filter, effective_qr, embedded_iana_tlds, load_named_filter, parse_filter_flags,
-    predicate_requires_response, preset_by_name,
+    CompiledFilter, EndpointIndex, EndpointResolver, EvalContext, Predicate,
+    build_compiled, compile_saved_filter, effective_qr, embedded_iana_tlds, load_named_filter,
+    parse_filter_flags, predicate_requires_response, preset_by_name,
 };
+use super::filter_field_name_in_plus;
+use crate::pipeline::SessionNotices;
 
-use super::{FluxOptions, OptionsError};
+use super::{FluxOptions, OptionsError, ViewId};
 
 impl FluxOptions {
     pub fn compile_filter(
@@ -92,7 +96,11 @@ impl FluxOptions {
         Ok(build_compiled(root, label, qr))
     }
 
-    pub fn build_eval_context(&self, resolver: &dyn EndpointResolver) -> EvalContext {
+    pub fn build_eval_context(
+        &self,
+        resolver: &dyn EndpointResolver,
+        enrich: Option<Arc<EnrichHub>>,
+    ) -> EvalContext {
         let mut endpoints = EndpointIndex::default();
         endpoints.merge(&EndpointIndex::from_tokens(&self.initiator, resolver));
         endpoints.merge(&EndpointIndex::from_tokens(&self.responder, resolver));
@@ -102,7 +110,42 @@ impl FluxOptions {
         EvalContext {
             endpoints,
             unknown_tlds,
+            enrich,
         }
+    }
+
+    pub fn build_enrich_hub(&self) -> Result<Arc<EnrichHub>, OptionsError> {
+        EnrichHub::build(
+            self.asn_db.clone(),
+            self.geo_db.clone(),
+            self.cidr_maps.clone(),
+            self.csv_maps.clone(),
+            self.enrich_cache,
+        )
+        .map_err(|e| OptionsError::InvalidValue {
+            name: "enrichment".into(),
+            detail: e,
+        })
+    }
+
+    pub fn enrichment_notices(&self, hub: &EnrichHub) -> SessionNotices {
+        let needs = self.enrichment_requirements();
+        let mut notices = SessionNotices::new();
+        for line in hub.collect_missing_db_notices(needs.needs_asn, needs.needs_geo) {
+            notices.push_line(line);
+        }
+        notices
+    }
+
+    fn enrichment_requirements(&self) -> EnrichmentNeeds {
+        let mut needs = EnrichmentNeeds::default();
+        for view in &self.batch_views {
+            needs.absorb_view(view);
+        }
+        for tok in &self.filter_tokens {
+            needs.absorb_filter_token(tok);
+        }
+        needs
     }
 
     pub fn filter_search_dirs(&self) -> Vec<PathBuf> {
@@ -128,7 +171,6 @@ impl FluxOptions {
     }
 
     fn auto_response_view(&self) -> bool {
-        use super::ViewId;
         self.batch_views.iter().any(|v| {
             matches!(
                 v,
@@ -137,7 +179,53 @@ impl FluxOptions {
                     | ViewId::LatencyDst
                     | ViewId::LatencySrc
                     | ViewId::LatencyQtype
+                    | ViewId::LatencyClientAsn
+                    | ViewId::LatencyServerAsn
             )
         })
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct EnrichmentNeeds {
+    needs_asn: bool,
+    needs_geo: bool,
+}
+
+impl EnrichmentNeeds {
+    fn absorb_view(&mut self, view: &ViewId) {
+        match view {
+            ViewId::ClientAsn | ViewId::ServerAsn | ViewId::LatencyClientAsn | ViewId::LatencyServerAsn => {
+                self.needs_asn = true;
+            }
+            ViewId::ClientCountry
+            | ViewId::ServerCountry
+            | ViewId::ClientCity
+            | ViewId::ServerCity => self.needs_geo = true,
+            ViewId::Group(_) => {}
+            _ => {}
+        }
+    }
+
+    fn absorb_filter_token(&mut self, tok: &str) {
+        let Some(rest) = tok.strip_prefix('+') else {
+            return;
+        };
+        let field = filter_field_name_in_plus(rest);
+        if field.starts_with("client-group:") {
+            return;
+        }
+        if matches!(
+            field,
+            "client-asn" | "server-asn"
+        ) {
+            self.needs_asn = true;
+        }
+        if matches!(
+            field,
+            "client-country" | "server-country" | "client-city" | "server-city"
+        ) {
+            self.needs_geo = true;
+        }
     }
 }
