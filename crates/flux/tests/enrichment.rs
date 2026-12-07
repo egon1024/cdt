@@ -109,12 +109,14 @@ fn client_asn_view_and_server_country_filter() {
         Vec::new(),
         false,
         None,
+        None,
     )
     .expect("hub");
-    let ctx = EvalContext {
+    let mut ctx = EvalContext {
         enrich: Some(hub.clone()),
         ..EvalContext::default()
     };
+    ctx.enrich_needs.client_asn = true;
     let rec = sample_record(client.octets(), server.octets());
     let filter = CompiledFilter::default();
     let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
@@ -164,12 +166,15 @@ fn ipinfo_lite_combined_asn_and_country() {
         Vec::new(),
         false,
         None,
+        None,
     )
     .expect("hub");
-    let ctx = EvalContext {
+    let mut ctx = EvalContext {
         enrich: Some(hub.clone()),
         ..EvalContext::default()
     };
+    ctx.enrich_needs.client_asn = true;
+    ctx.enrich_needs.server_country = true;
     let rec = sample_record(client.octets(), server.octets());
     let filter = CompiledFilter::default();
     let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
@@ -177,6 +182,71 @@ fn ipinfo_lite_combined_asn_and_country() {
     assert!(asn_rows.iter().any(|(k, _)| k.contains("15169")));
     let country_rows = rows_for_view(&counts, &ViewId::ServerCountry, false);
     assert!(country_rows.iter().any(|(k, _)| k.contains("DE")));
+    hub.shutdown();
+}
+
+#[test]
+fn enrich_miss_default_buckets_unknown_asn() {
+    let dir = TempDir::new().expect("tempdir");
+    let asn_path = dir.path().join("asn.mmdb");
+    let mapped = Ipv4Addr::new(203, 0, 113, 10);
+    let unmapped = Ipv4Addr::new(192, 0, 2, 99);
+    write_test_asn_mmdb(&asn_path, mapped, 64_496, "Test ASN");
+
+    let hub = flux::enrich::EnrichHub::build(
+        Some(asn_path),
+        None,
+        Vec::new(),
+        Vec::new(),
+        false,
+        None,
+        Some("Unknown".into()),
+    )
+    .expect("hub");
+    let mut ctx = EvalContext {
+        enrich: Some(hub.clone()),
+        ..EvalContext::default()
+    };
+    ctx.enrich_needs.client_asn = true;
+    let rec = sample_record(unmapped.octets(), Ipv4Addr::new(1, 1, 1, 1).octets());
+    let filter = CompiledFilter::default();
+    let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
+    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    assert!(rows.iter().any(|(k, c)| k == "Unknown" && *c == 1));
+    assert_eq!(counts.enrichment_misses.client_asn, 1);
+    hub.shutdown();
+}
+
+#[test]
+fn enrich_miss_counter_without_default() {
+    let dir = TempDir::new().expect("tempdir");
+    let asn_path = dir.path().join("asn.mmdb");
+    let mapped = Ipv4Addr::new(203, 0, 113, 10);
+    let unmapped = Ipv4Addr::new(192, 0, 2, 99);
+    write_test_asn_mmdb(&asn_path, mapped, 64501, "Mapped");
+
+    let hub = flux::enrich::EnrichHub::build(
+        Some(asn_path),
+        None,
+        Vec::new(),
+        Vec::new(),
+        false,
+        None,
+        None,
+    )
+    .expect("hub");
+    let mut ctx = EvalContext {
+        enrich: Some(hub.clone()),
+        ..EvalContext::default()
+    };
+    ctx.enrich_needs.client_asn = true;
+    let rec1 = sample_record(mapped.octets(), Ipv4Addr::new(1, 1, 1, 1).octets());
+    let rec2 = sample_record(unmapped.octets(), Ipv4Addr::new(1, 1, 1, 1).octets());
+    let filter = CompiledFilter::default();
+    let (counts, _) = build_counts_filtered(&[rec1, rec2], &[], &filter, &ctx);
+    assert_eq!(counts.enrichment_misses.client_asn, 1);
+    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    assert_eq!(rows.len(), 1);
     hub.shutdown();
 }
 
@@ -191,6 +261,7 @@ fn cidr_client_group_view_unmatched_row() {
         vec![("groups".into(), map_path)],
         Vec::new(),
         false,
+        None,
         None,
     )
     .expect("hub");
@@ -225,12 +296,14 @@ fn enrich_cache_writer_persists_asn_rows() {
         Vec::new(),
         true,
         None,
+        None,
     )
     .expect("hub");
-    let ctx = EvalContext {
+    let mut ctx = EvalContext {
         enrich: Some(hub_on.clone()),
         ..EvalContext::default()
     };
+    ctx.enrich_needs.client_asn = true;
     let rec = sample_record(client.octets(), Ipv4Addr::new(1, 1, 1, 1).octets());
     let _ = build_counts_filtered(
         std::slice::from_ref(&rec),
@@ -244,9 +317,16 @@ fn enrich_cache_writer_persists_asn_rows() {
     let before = cache.asn_stats().expect("stats");
     assert!(before >= 1, "expected asn_cache rows, got {before}");
 
-    let hub_off =
-        flux::enrich::EnrichHub::build(Some(asn_path), None, Vec::new(), Vec::new(), false, None)
-            .expect("hub off");
+    let hub_off = flux::enrich::EnrichHub::build(
+        Some(asn_path),
+        None,
+        Vec::new(),
+        Vec::new(),
+        false,
+        None,
+        None,
+    )
+    .expect("hub off");
     let ctx2 = EvalContext {
         enrich: Some(hub_off.clone()),
         ..EvalContext::default()

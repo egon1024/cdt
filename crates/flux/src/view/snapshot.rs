@@ -3,6 +3,7 @@ use std::net::Ipv4Addr;
 
 use dns_core::edns::ede_meaning;
 
+use crate::enrich::EnrichmentMissCounts;
 use crate::filter::{
     CompiledFilter, EvalContext, FilterPredicate, MatchStats, evaluate_predicate, record_matches_qr,
 };
@@ -43,6 +44,7 @@ pub struct ViewCounts {
     pub groups: FastMap<(String, String), u64>,
     pub latency_client_asn: FastMap<String, LatencyKeyStats>,
     pub latency_server_asn: FastMap<String, LatencyKeyStats>,
+    pub enrichment_misses: EnrichmentMissCounts,
 }
 
 /// IP address bytes as a map key; formatted only when a slice's counts become `ViewCounts`.
@@ -109,10 +111,29 @@ struct KeyedCounts {
     groups: FastMap<(String, String), u64>,
     latency_client_asn: FastMap<String, LatencyKeyStats>,
     latency_server_asn: FastMap<String, LatencyKeyStats>,
+    enrichment_misses: EnrichmentMissCounts,
 }
 
 fn add_into<K: std::hash::Hash + Eq>(dst: &mut FastMap<K, u64>, key: K, n: u64) {
     *dst.entry(key).or_insert(0) += n;
+}
+
+fn enrich_string_dim(
+    active: bool,
+    resolved: (Option<String>, bool),
+    counts: &mut FastMap<String, u64>,
+    miss_counter: &mut u64,
+) {
+    if !active {
+        return;
+    }
+    let (label, miss) = resolved;
+    if miss {
+        *miss_counter += 1;
+    }
+    if let Some(label) = label {
+        add_into(counts, label, 1);
+    }
 }
 
 fn add_latency_into(dst: &mut FastMap<String, LatencyKeyStats>, key: String, v: &LatencyKeyStats) {
@@ -182,6 +203,7 @@ impl KeyedCounts {
         v.groups = self.groups;
         v.latency_client_asn = self.latency_client_asn;
         v.latency_server_asn = self.latency_server_asn;
+        v.enrichment_misses = self.enrichment_misses;
         v
     }
 }
@@ -222,6 +244,7 @@ impl ViewCounts {
         merge_map(&mut self.groups, &other.groups);
         merge_latency_map(&mut self.latency_client_asn, &other.latency_client_asn);
         merge_latency_map(&mut self.latency_server_asn, &other.latency_server_asn);
+        self.enrichment_misses.merge_add(&other.enrichment_misses);
     }
 
     pub fn merge_sub(&mut self, other: &ViewCounts) {
@@ -254,6 +277,7 @@ impl ViewCounts {
         sub_map(&mut self.groups, &other.groups);
         sub_latency_map(&mut self.latency_client_asn, &other.latency_client_asn);
         sub_latency_map(&mut self.latency_server_asn, &other.latency_server_asn);
+        self.enrichment_misses.merge_sub(&other.enrichment_misses);
     }
 }
 
@@ -450,37 +474,69 @@ fn accumulate_record(
             e.response_count += 1;
         }
         if let Some(hub) = ctx.enrich.as_deref() {
-            if let Some(label) = hub.classify_client_asn(r) {
-                let entry = c.latency_client_asn.entry(label).or_default();
-                entry.hist.record(r.latency_ms);
-                entry.response_count += 1;
+            let needs = ctx.enrich_needs;
+            if needs.client_asn {
+                let (label, miss) = hub.resolve_asn_label(r.initiator_ip());
+                if miss {
+                    c.enrichment_misses.client_asn += 1;
+                }
+                if let Some(label) = label {
+                    let entry = c.latency_client_asn.entry(label).or_default();
+                    entry.hist.record(r.latency_ms);
+                    entry.response_count += 1;
+                }
             }
-            if let Some(label) = hub.classify_server_asn(r) {
-                let entry = c.latency_server_asn.entry(label).or_default();
-                entry.hist.record(r.latency_ms);
-                entry.response_count += 1;
+            if needs.server_asn {
+                let (label, miss) = hub.resolve_asn_label(r.responder_ip());
+                if miss {
+                    c.enrichment_misses.server_asn += 1;
+                }
+                if let Some(label) = label {
+                    let entry = c.latency_server_asn.entry(label).or_default();
+                    entry.hist.record(r.latency_ms);
+                    entry.response_count += 1;
+                }
             }
         }
     }
     if let Some(hub) = ctx.enrich.as_deref() {
-        if let Some(label) = hub.classify_client_asn(r) {
-            add_into(&mut c.client_asn, label, 1);
-        }
-        if let Some(label) = hub.classify_server_asn(r) {
-            add_into(&mut c.server_asn, label, 1);
-        }
-        if let Some(label) = hub.classify_client_country(r) {
-            add_into(&mut c.client_country, label, 1);
-        }
-        if let Some(label) = hub.classify_server_country(r) {
-            add_into(&mut c.server_country, label, 1);
-        }
-        if let Some(label) = hub.classify_client_city(r) {
-            add_into(&mut c.client_city, label, 1);
-        }
-        if let Some(label) = hub.classify_server_city(r) {
-            add_into(&mut c.server_city, label, 1);
-        }
+        let needs = ctx.enrich_needs;
+        enrich_string_dim(
+            needs.client_asn,
+            hub.resolve_asn_label(r.initiator_ip()),
+            &mut c.client_asn,
+            &mut c.enrichment_misses.client_asn,
+        );
+        enrich_string_dim(
+            needs.server_asn,
+            hub.resolve_asn_label(r.responder_ip()),
+            &mut c.server_asn,
+            &mut c.enrichment_misses.server_asn,
+        );
+        enrich_string_dim(
+            needs.client_country,
+            hub.resolve_country_label(r.initiator_ip()),
+            &mut c.client_country,
+            &mut c.enrichment_misses.client_country,
+        );
+        enrich_string_dim(
+            needs.server_country,
+            hub.resolve_country_label(r.responder_ip()),
+            &mut c.server_country,
+            &mut c.enrichment_misses.server_country,
+        );
+        enrich_string_dim(
+            needs.client_city,
+            hub.resolve_city_label(r.initiator_ip()),
+            &mut c.client_city,
+            &mut c.enrichment_misses.client_city,
+        );
+        enrich_string_dim(
+            needs.server_city,
+            hub.resolve_city_label(r.responder_ip()),
+            &mut c.server_city,
+            &mut c.enrichment_misses.server_city,
+        );
         for map_name in hub.cidr_map_names() {
             let label = hub.classify_client_group(map_name, r);
             add_into(&mut c.groups, (map_name.to_string(), label), 1);

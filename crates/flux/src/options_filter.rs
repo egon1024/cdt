@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::filter_field_name_in_plus;
-use crate::enrich::EnrichHub;
+use crate::enrich::{EnrichHub, EnrichmentNeeds};
 use crate::filter::{
     CompiledFilter, EndpointIndex, EndpointResolver, EvalContext, Predicate, build_compiled,
     compile_saved_filter, effective_qr, embedded_iana_tlds, load_named_filter, parse_filter_flags,
@@ -111,6 +111,7 @@ impl FluxOptions {
             endpoints,
             unknown_tlds,
             enrich,
+            enrich_needs: self.enrichment_requirements(),
         }
     }
 
@@ -122,6 +123,7 @@ impl FluxOptions {
             self.csv_maps.clone(),
             self.enrich_cache,
             self.mmdb_driver.clone(),
+            self.enrich_miss_default.clone(),
         )
         .map_err(|e| OptionsError::InvalidValue {
             name: "enrichment".into(),
@@ -135,16 +137,16 @@ impl FluxOptions {
         for line in hub.collect_startup_notices() {
             notices.push_line(line);
         }
-        for line in hub.collect_capability_notices(needs.needs_city) {
+        for line in hub.collect_capability_notices(needs.needs_city_data()) {
             notices.push_line(line);
         }
-        for line in hub.collect_missing_db_notices(needs.needs_asn, needs.needs_geo) {
+        for line in hub.collect_missing_db_notices(needs.needs_asn_db(), needs.needs_geo_db()) {
             notices.push_line(line);
         }
         notices
     }
 
-    fn enrichment_requirements(&self) -> EnrichmentNeeds {
+    pub fn enrichment_requirements(&self) -> EnrichmentNeeds {
         let mut needs = EnrichmentNeeds::default();
         for view in &self.batch_views {
             needs.absorb_view(view);
@@ -193,27 +195,15 @@ impl FluxOptions {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct EnrichmentNeeds {
-    needs_asn: bool,
-    needs_geo: bool,
-    needs_city: bool,
-}
-
 impl EnrichmentNeeds {
     fn absorb_view(&mut self, view: &ViewId) {
         match view {
-            ViewId::ClientAsn
-            | ViewId::ServerAsn
-            | ViewId::LatencyClientAsn
-            | ViewId::LatencyServerAsn => {
-                self.needs_asn = true;
-            }
-            ViewId::ClientCountry | ViewId::ServerCountry => self.needs_geo = true,
-            ViewId::ClientCity | ViewId::ServerCity => {
-                self.needs_geo = true;
-                self.needs_city = true;
-            }
+            ViewId::ClientAsn | ViewId::LatencyClientAsn => self.client_asn = true,
+            ViewId::ServerAsn | ViewId::LatencyServerAsn => self.server_asn = true,
+            ViewId::ClientCountry => self.client_country = true,
+            ViewId::ServerCountry => self.server_country = true,
+            ViewId::ClientCity => self.client_city = true,
+            ViewId::ServerCity => self.server_city = true,
             ViewId::Group(_) => {}
             _ => {}
         }
@@ -227,15 +217,14 @@ impl EnrichmentNeeds {
         if field.starts_with("client-group:") {
             return;
         }
-        if matches!(field, "client-asn" | "server-asn") {
-            self.needs_asn = true;
-        }
-        if matches!(field, "client-country" | "server-country") {
-            self.needs_geo = true;
-        }
-        if matches!(field, "client-city" | "server-city") {
-            self.needs_geo = true;
-            self.needs_city = true;
+        match field {
+            "client-asn" => self.client_asn = true,
+            "server-asn" => self.server_asn = true,
+            "client-country" => self.client_country = true,
+            "server-country" => self.server_country = true,
+            "client-city" => self.client_city = true,
+            "server-city" => self.server_city = true,
+            _ => {}
         }
     }
 }

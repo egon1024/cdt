@@ -70,6 +70,7 @@ pub struct FluxOptions {
     pub asn_db: Option<PathBuf>,
     pub geo_db: Option<PathBuf>,
     pub mmdb_driver: Option<String>,
+    pub enrich_miss_default: Option<String>,
     pub enrich_cache: bool,
     pub cidr_maps: Vec<(String, PathBuf)>,
     pub csv_maps: Vec<(String, PathBuf)>,
@@ -212,6 +213,7 @@ impl Default for FluxOptions {
             asn_db: None,
             geo_db: None,
             mmdb_driver: None,
+            enrich_miss_default: None,
             enrich_cache: true,
             cidr_maps: Vec::new(),
             csv_maps: Vec::new(),
@@ -226,6 +228,7 @@ impl FluxOptions {
             &mut opts.asn_db,
             &mut opts.geo_db,
             &mut opts.mmdb_driver,
+            &mut opts.enrich_miss_default,
         );
         let mut from_file = false;
         let mut passthrough_filters: Vec<String> = Vec::new();
@@ -673,6 +676,10 @@ fn parse_plus_option(
         "mmdb-driver" => {
             let v = require_value(key, value)?;
             opts.mmdb_driver = Some(v.to_string());
+        }
+        "enrich-miss-default" => {
+            let v = require_value(key, value)?;
+            opts.enrich_miss_default = Some(v.to_string());
         }
         "enrich-cache" => {
             let v = require_value(key, value)?;

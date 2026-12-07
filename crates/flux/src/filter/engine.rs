@@ -125,6 +125,7 @@ pub struct EvalContext {
     pub endpoints: EndpointIndex,
     pub unknown_tlds: Vec<String>,
     pub enrich: Option<std::sync::Arc<crate::enrich::EnrichHub>>,
+    pub enrich_needs: crate::enrich::EnrichmentNeeds,
 }
 
 impl std::fmt::Debug for EvalContext {
@@ -304,22 +305,22 @@ fn eval_field(
         FieldId::TcRetry => eval_bool(cond, record.tc_retry),
         FieldId::Preset => true,
         FieldId::ClientAsn => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
-            h.asn_label(record.initiator_ip())
+            h.resolve_asn_label(record.initiator_ip()).0
         }),
         FieldId::ServerAsn => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
-            h.asn_label(record.responder_ip())
+            h.resolve_asn_label(record.responder_ip()).0
         }),
         FieldId::ClientCountry => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
-            h.country_label(record.initiator_ip())
+            h.resolve_country_label(record.initiator_ip()).0
         }),
         FieldId::ServerCountry => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
-            h.country_label(record.responder_ip())
+            h.resolve_country_label(record.responder_ip()).0
         }),
         FieldId::ClientCity => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
-            h.city_label(record.initiator_ip())
+            h.resolve_city_label(record.initiator_ip()).0
         }),
         FieldId::ServerCity => eval_enrich_string(cond, ctx.enrich.as_deref(), |h| {
-            h.city_label(record.responder_ip())
+            h.resolve_city_label(record.responder_ip()).0
         }),
         FieldId::ClientGroup => eval_client_group(cond, record, ctx.enrich.as_deref()),
     }

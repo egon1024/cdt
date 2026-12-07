@@ -205,6 +205,7 @@ pub fn replay_file_scaled(
         overload: Some(overload),
         listener_stats: overlap.format_listener_lines(),
         hints: Vec::new(),
+        enrichment_misses: snap.counts.enrichment_misses,
     };
     if let Some(hint) = overlap.high_overlap_hint(50.0) {
         eprintln!("{hint}");

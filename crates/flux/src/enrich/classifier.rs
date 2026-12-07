@@ -24,7 +24,7 @@ impl Classifier for AsnClassifier {
             AddressSide::Client => record.initiator_ip(),
             AddressSide::Server => record.responder_ip(),
         };
-        hub.asn_label(ip)
+        hub.resolve_asn_label(ip).0
     }
 }
 
@@ -39,7 +39,7 @@ impl Classifier for CountryClassifier {
             AddressSide::Client => record.initiator_ip(),
             AddressSide::Server => record.responder_ip(),
         };
-        hub.country_label(ip)
+        hub.resolve_country_label(ip).0
     }
 }
 
@@ -54,7 +54,7 @@ impl Classifier for CityClassifier {
             AddressSide::Client => record.initiator_ip(),
             AddressSide::Server => record.responder_ip(),
         };
-        hub.city_label(ip)
+        hub.resolve_city_label(ip).0
     }
 }
 

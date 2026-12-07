@@ -29,6 +29,7 @@ pub struct EnrichHub {
     shared_cache: Option<Arc<SqliteEnrichmentCache>>,
     cache_writes: bool,
     cache_writer: CacheWriterHandle,
+    miss_default: Option<String>,
 }
 
 impl EnrichHub {
@@ -39,6 +40,7 @@ impl EnrichHub {
         csv_maps: Vec<(String, PathBuf)>,
         enrich_cache: bool,
         mmdb_driver: Option<String>,
+        miss_default: Option<String>,
     ) -> Result<Arc<Self>, String> {
         let driver_override = mmdb_driver.clone();
         let asn_reader =
@@ -75,6 +77,7 @@ impl EnrichHub {
             shared_cache: shared_cache.map(Arc::new),
             cache_writes: enrich_cache,
             cache_writer,
+            miss_default,
         }))
     }
 
@@ -157,6 +160,47 @@ impl EnrichHub {
 
     pub fn city_label(&self, ip_bytes: &[u8]) -> Option<String> {
         self.lookup_geo(ip_bytes).and_then(|g| g.city)
+    }
+
+    /// Returns `(label, raw_miss)`. `raw_miss` is true when the database was queried and returned
+    /// no value; applies `miss_default` to `label` when configured.
+    pub fn resolve_asn_label(&self, ip_bytes: &[u8]) -> (Option<String>, bool) {
+        let Some(db) = &self.asn_db else {
+            return (None, false);
+        };
+        if !db.is_available() {
+            return (None, false);
+        }
+        match self.asn_label(ip_bytes) {
+            Some(v) => (Some(v), false),
+            None => (self.miss_default.clone(), true),
+        }
+    }
+
+    pub fn resolve_country_label(&self, ip_bytes: &[u8]) -> (Option<String>, bool) {
+        let Some(db) = &self.geo_db else {
+            return (None, false);
+        };
+        if !db.is_available() || !db.capabilities().country {
+            return (None, false);
+        }
+        match self.country_label(ip_bytes) {
+            Some(v) => (Some(v), false),
+            None => (self.miss_default.clone(), true),
+        }
+    }
+
+    pub fn resolve_city_label(&self, ip_bytes: &[u8]) -> (Option<String>, bool) {
+        let Some(db) = &self.geo_db else {
+            return (None, false);
+        };
+        if !db.is_available() || !db.capabilities().city {
+            return (None, false);
+        }
+        match self.city_label(ip_bytes) {
+            Some(v) => (Some(v), false),
+            None => (self.miss_default.clone(), true),
+        }
     }
 
     pub fn client_group_label(&self, map_name: &str, ip_bytes: &[u8]) -> String {

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::enrich::EnrichmentMissCounts;
 use crate::filter::{FilterHeader, MatchStats};
 use crate::flow::FlowCounters;
 use crate::options::WindowMode;
@@ -40,6 +41,7 @@ pub struct StatusBar {
     pub overload: Option<OverloadState>,
     pub listener_stats: Vec<String>,
     pub hints: Vec<Hint>,
+    pub enrichment_misses: EnrichmentMissCounts,
 }
 
 impl StatusBar {
@@ -138,6 +140,9 @@ impl StatusBar {
         if !self.pairing_enabled {
             line.push_str("--- note: pairing off; latency and unanswered unavailable ---\n");
         }
+        if let Some(summary) = self.enrichment_misses.format_summary() {
+            line.push_str(&format!("--- enrichment misses: {summary} ---\n"));
+        }
         line
     }
 
@@ -232,6 +237,12 @@ impl StatusBar {
             out.push("  note: pairing off — latency / unanswered views unavailable".into());
         }
 
+        if let Some(summary) = self.enrichment_misses.format_summary() {
+            out.push("".into());
+            out.push("== Enrichment ==".into());
+            out.push(format!("  lookup misses {summary}"));
+        }
+
         for hint in &self.hints {
             out.push("".into());
             out.push(format!("== Hint ==  {hint:?}"));
@@ -290,6 +301,7 @@ mod tests {
             overload: None,
             listener_stats: Vec::new(),
             hints: Vec::new(),
+            enrichment_misses: EnrichmentMissCounts::default(),
         };
         let s = bar.format();
         assert!(s.contains("replay udp-basic.pcap"));
@@ -322,11 +334,46 @@ mod tests {
             overload: None,
             listener_stats: Vec::new(),
             hints: Vec::new(),
+            enrichment_misses: EnrichmentMissCounts::default(),
         };
         let s = bar.format();
         assert!(s.contains("live lo"));
         assert!(s.contains("window 30s"));
         assert!(s.contains("elapsed 5.2s"));
+    }
+
+    #[test]
+    fn status_bar_shows_enrichment_misses() {
+        let bar = StatusBar {
+            input: WatchInput::Replay {
+                path: "/tmp/x.pcap".into(),
+            },
+            window: WindowMode::All,
+            effective_window_secs: None,
+            filter: FilterHeader::default(),
+            match_stats: MatchStats::default(),
+            counted_in_window: 5,
+            counters: StatusLine {
+                packets: 5,
+                drops: 0,
+                parse_busy_pct: 0,
+                queue_depth: 0,
+                listener_frames: 0,
+                recv_frames_last_tick: None,
+            },
+            flow: FlowCounters::default(),
+            pairing_enabled: true,
+            elapsed_secs: None,
+            overload: None,
+            listener_stats: Vec::new(),
+            hints: Vec::new(),
+            enrichment_misses: EnrichmentMissCounts {
+                client_asn: 5,
+                ..EnrichmentMissCounts::default()
+            },
+        };
+        let s = bar.format();
+        assert!(s.contains("enrichment misses: client-asn=5"));
     }
 
     #[test]

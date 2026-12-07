@@ -610,6 +610,7 @@ fn draw_live_frame(
         overload: None,
         listener_stats: Vec::new(),
         hints: Vec::new(),
+        enrichment_misses: agg.window_totals.enrichment_misses,
     };
 
     let table_width = term.size()?.width.saturating_sub(4).max(32);
