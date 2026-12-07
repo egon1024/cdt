@@ -64,6 +64,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     write_pcap_file(&dir.join("udp-basic.pcap"), &frames)?;
 
+    // Well-known public resolvers for enrichment lab/tests (GeoLite/IPinfo usually have ASN+country).
+    let geo_clients: &[[u8; 4]] = &[[8, 8, 4, 4], [1, 1, 1, 1], [9, 9, 9, 9]];
+    let geo_server = [8, 8, 8, 8];
+    let mut geo_frames = Vec::new();
+    for (i, client) in geo_clients.iter().enumerate() {
+        let qname = qnames[i % qnames.len()];
+        let opts = QueryOptions::new(DomainName::parse(qname)?, RecordType::A);
+        let wire = fix_query_id(build_query(&opts)?, 0x5000 + i as u16);
+        geo_frames.push(ether_udp_dns_frame(
+            client,
+            &geo_server,
+            50_000 + i as u16,
+            wire.clone(),
+        ));
+        let mut resp = Message::from_vec(&wire)?;
+        resp.metadata.message_type = MessageType::Response;
+        resp.metadata.response_code = ResponseCode::NoError;
+        let resp_bytes = resp.to_vec()?;
+        geo_frames.push(ether_udp_dns_frame(&geo_server, client, 53, resp_bytes));
+    }
+    write_pcap_file(&dir.join("enrichment-geo.pcap"), &geo_frames)?;
+
     let mut mdns_frames = Vec::new();
     let mdns_opts = QueryOptions::new(DomainName::parse("mdns.local.")?, RecordType::PTR);
     let mdns_wire = fix_query_id(build_query(&mdns_opts)?, 0x1500);
