@@ -10,7 +10,8 @@ cargo run -p flux --example make-fixtures -- $FX
 ls $FX
 ```
 
-The lab gate **G1** uses `udp-basic.pcap` from that directory.
+The lab gate **G1** uses `udp-basic.pcap` from that directory. **G6** enrichment
+checks use `enrichment-geo.pcap` (public resolver IPs for real MMDB lookups).
 
 ## Batch replay (no TTY)
 
