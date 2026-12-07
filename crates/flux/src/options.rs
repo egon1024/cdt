@@ -69,6 +69,7 @@ pub struct FluxOptions {
     pub view_sort: ViewSort,
     pub asn_db: Option<PathBuf>,
     pub geo_db: Option<PathBuf>,
+    pub mmdb_driver: Option<String>,
     pub enrich_cache: bool,
     pub cidr_maps: Vec<(String, PathBuf)>,
     pub csv_maps: Vec<(String, PathBuf)>,
@@ -210,6 +211,7 @@ impl Default for FluxOptions {
             view_sort: ViewSort::Count,
             asn_db: None,
             geo_db: None,
+            mmdb_driver: None,
             enrich_cache: true,
             cidr_maps: Vec::new(),
             csv_maps: Vec::new(),
@@ -220,7 +222,11 @@ impl Default for FluxOptions {
 impl FluxOptions {
     pub fn parse(tokens: &[String]) -> Result<Self, OptionsError> {
         let mut opts = Self::default();
-        crate::enrich::config::merge_enrichment_defaults(&mut opts.asn_db, &mut opts.geo_db);
+        crate::enrich::config::merge_enrichment_defaults(
+            &mut opts.asn_db,
+            &mut opts.geo_db,
+            &mut opts.mmdb_driver,
+        );
         let mut from_file = false;
         let mut passthrough_filters: Vec<String> = Vec::new();
         for tok in tokens {
@@ -663,6 +669,10 @@ fn parse_plus_option(
         "geo-db" => {
             let v = require_value(key, value)?;
             opts.geo_db = Some(PathBuf::from(v));
+        }
+        "mmdb-driver" => {
+            let v = require_value(key, value)?;
+            opts.mmdb_driver = Some(v.to_string());
         }
         "enrich-cache" => {
             let v = require_value(key, value)?;

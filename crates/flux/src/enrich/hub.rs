@@ -38,9 +38,12 @@ impl EnrichHub {
         cidr_maps: Vec<(String, PathBuf)>,
         csv_maps: Vec<(String, PathBuf)>,
         enrich_cache: bool,
+        mmdb_driver: Option<String>,
     ) -> Result<Arc<Self>, String> {
-        let asn_reader = asn_db.map(|p| ReloadableMmdb::new(MmdbKind::Asn, p));
-        let geo_reader = geo_db.map(|p| ReloadableMmdb::new(MmdbKind::Geo, p));
+        let driver_override = mmdb_driver.clone();
+        let asn_reader =
+            asn_db.map(|p| ReloadableMmdb::new(MmdbKind::Asn, p, driver_override.clone()));
+        let geo_reader = geo_db.map(|p| ReloadableMmdb::new(MmdbKind::Geo, p, mmdb_driver));
         let shared_cache = if enrich_cache {
             Some(
                 SqliteEnrichmentCache::open(&dns_enrichment_cache::default_enrichment_db_path())
@@ -258,6 +261,46 @@ impl EnrichHub {
             }
         }
         out
+    }
+
+    pub fn collect_startup_notices(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(db) = &self.asn_db {
+            if db.is_available() {
+                if let Some(line) = db.describe() {
+                    out.push(line);
+                }
+            }
+        }
+        if let Some(db) = &self.geo_db {
+            if db.is_available() {
+                let duplicate = self.asn_db.as_ref().is_some_and(|a| a.path() == db.path());
+                if !duplicate {
+                    if let Some(line) = db.describe() {
+                        out.push(line);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub fn collect_capability_notices(&self, needs_city: bool) -> Vec<String> {
+        if !needs_city {
+            return Vec::new();
+        }
+        let caps = self
+            .geo_db
+            .as_ref()
+            .map(|db| db.capabilities())
+            .or_else(|| self.asn_db.as_ref().map(|db| db.capabilities()));
+        let Some(caps) = caps else {
+            return Vec::new();
+        };
+        if caps.city {
+            return Vec::new();
+        }
+        vec!["enrichment city views require a database with city data (e.g. MaxMind GeoIP2 City); the configured MMDB provides asn/country only".into()]
     }
 
     pub fn collect_missing_db_notices(&self, needs_asn: bool, needs_geo: bool) -> Vec<String> {

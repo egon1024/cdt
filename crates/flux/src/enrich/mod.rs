@@ -3,6 +3,7 @@
 mod cache_writer;
 mod classifier;
 pub mod config;
+mod drivers;
 mod hub;
 mod maps;
 mod mmdb;

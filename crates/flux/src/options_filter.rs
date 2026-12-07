@@ -121,6 +121,7 @@ impl FluxOptions {
             self.cidr_maps.clone(),
             self.csv_maps.clone(),
             self.enrich_cache,
+            self.mmdb_driver.clone(),
         )
         .map_err(|e| OptionsError::InvalidValue {
             name: "enrichment".into(),
@@ -131,6 +132,12 @@ impl FluxOptions {
     pub fn enrichment_notices(&self, hub: &EnrichHub) -> SessionNotices {
         let needs = self.enrichment_requirements();
         let mut notices = SessionNotices::new();
+        for line in hub.collect_startup_notices() {
+            notices.push_line(line);
+        }
+        for line in hub.collect_capability_notices(needs.needs_city) {
+            notices.push_line(line);
+        }
         for line in hub.collect_missing_db_notices(needs.needs_asn, needs.needs_geo) {
             notices.push_line(line);
         }
@@ -190,6 +197,7 @@ impl FluxOptions {
 struct EnrichmentNeeds {
     needs_asn: bool,
     needs_geo: bool,
+    needs_city: bool,
 }
 
 impl EnrichmentNeeds {
@@ -201,10 +209,11 @@ impl EnrichmentNeeds {
             | ViewId::LatencyServerAsn => {
                 self.needs_asn = true;
             }
-            ViewId::ClientCountry
-            | ViewId::ServerCountry
-            | ViewId::ClientCity
-            | ViewId::ServerCity => self.needs_geo = true,
+            ViewId::ClientCountry | ViewId::ServerCountry => self.needs_geo = true,
+            ViewId::ClientCity | ViewId::ServerCity => {
+                self.needs_geo = true;
+                self.needs_city = true;
+            }
             ViewId::Group(_) => {}
             _ => {}
         }
@@ -221,11 +230,12 @@ impl EnrichmentNeeds {
         if matches!(field, "client-asn" | "server-asn") {
             self.needs_asn = true;
         }
-        if matches!(
-            field,
-            "client-country" | "server-country" | "client-city" | "server-city"
-        ) {
+        if matches!(field, "client-country" | "server-country") {
             self.needs_geo = true;
+        }
+        if matches!(field, "client-city" | "server-city") {
+            self.needs_geo = true;
+            self.needs_city = true;
         }
     }
 }

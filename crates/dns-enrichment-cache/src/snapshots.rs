@@ -14,10 +14,10 @@ pub struct GeoSnapshot {
     pub city: Option<String>,
 }
 
-/// Identity of a MaxMind database file (type + build epoch from MMDB metadata).
+/// Identity of an MMDB file (driver + slot + build epoch from metadata).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MmdbProfile {
-    pub kind: &'static str,
+    pub kind: String,
     pub build_epoch: u64,
 }
 

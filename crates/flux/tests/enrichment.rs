@@ -108,6 +108,7 @@ fn client_asn_view_and_server_country_filter() {
         Vec::new(),
         Vec::new(),
         false,
+        None,
     )
     .expect("hub");
     let ctx = EvalContext {
@@ -132,6 +133,54 @@ fn client_asn_view_and_server_country_filter() {
 }
 
 #[test]
+fn ipinfo_lite_combined_asn_and_country() {
+    let dir = TempDir::new().expect("tempdir");
+    let lite_path = dir.path().join("ipinfo_lite.mmdb");
+    let client = Ipv4Addr::new(203, 0, 113, 77);
+    let server = Ipv4Addr::new(198, 51, 100, 88);
+    let mut writer = Writer::new("IPinfo Lite");
+    for (ip, asn, name, cc) in [
+        (client, "AS15169", "Google", "us"),
+        (server, "AS3320", "DTAG", "de"),
+    ] {
+        let net: IpNet = format!("{ip}/32").parse().expect("net");
+        writer
+            .insert_value(
+                net,
+                Value::map([
+                    ("asn", Value::from(asn)),
+                    ("as_name", Value::from(name)),
+                    ("country_code", Value::from(cc)),
+                ]),
+            )
+            .expect("insert");
+    }
+    std::fs::write(&lite_path, writer.to_bytes().expect("bytes")).expect("write");
+
+    let hub = flux::enrich::EnrichHub::build(
+        Some(lite_path.clone()),
+        Some(lite_path),
+        Vec::new(),
+        Vec::new(),
+        false,
+        None,
+    )
+    .expect("hub");
+    let ctx = EvalContext {
+        enrich: Some(hub.clone()),
+        ..EvalContext::default()
+    };
+    let rec = sample_record(client.octets(), server.octets());
+    let filter = CompiledFilter::default();
+    let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
+    let asn_rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    assert!(asn_rows.iter().any(|(k, _)| k.contains("15169")));
+    let country_rows = rows_for_view(&counts, &ViewId::ServerCountry, false);
+    assert!(country_rows.iter().any(|(k, _)| k.contains("DE")));
+    hub.shutdown();
+}
+
+#[test]
 fn cidr_client_group_view_unmatched_row() {
     let dir = TempDir::new().expect("tempdir");
     let map_path = dir.path().join("groups.cidr");
@@ -142,6 +191,7 @@ fn cidr_client_group_view_unmatched_row() {
         vec![("groups".into(), map_path)],
         Vec::new(),
         false,
+        None,
     )
     .expect("hub");
     let ctx = EvalContext {
@@ -168,9 +218,15 @@ fn enrich_cache_writer_persists_asn_rows() {
     let client = Ipv4Addr::new(203, 0, 113, 55);
     write_test_asn_mmdb(&asn_path, client, 64500, "Cache ASN");
 
-    let hub_on =
-        flux::enrich::EnrichHub::build(Some(asn_path.clone()), None, Vec::new(), Vec::new(), true)
-            .expect("hub");
+    let hub_on = flux::enrich::EnrichHub::build(
+        Some(asn_path.clone()),
+        None,
+        Vec::new(),
+        Vec::new(),
+        true,
+        None,
+    )
+    .expect("hub");
     let ctx = EvalContext {
         enrich: Some(hub_on.clone()),
         ..EvalContext::default()
@@ -189,7 +245,7 @@ fn enrich_cache_writer_persists_asn_rows() {
     assert!(before >= 1, "expected asn_cache rows, got {before}");
 
     let hub_off =
-        flux::enrich::EnrichHub::build(Some(asn_path), None, Vec::new(), Vec::new(), false)
+        flux::enrich::EnrichHub::build(Some(asn_path), None, Vec::new(), Vec::new(), false, None)
             .expect("hub off");
     let ctx2 = EvalContext {
         enrich: Some(hub_off.clone()),

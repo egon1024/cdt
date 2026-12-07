@@ -11,12 +11,14 @@ struct FluxYamlRoot {
 struct EnrichmentYaml {
     asn_db: Option<PathBuf>,
     geo_db: Option<PathBuf>,
+    mmdb_driver: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct EnrichmentConfigDefaults {
     pub asn_db: Option<PathBuf>,
     pub geo_db: Option<PathBuf>,
+    pub mmdb_driver: Option<String>,
 }
 
 pub fn default_flux_yaml_path() -> Option<PathBuf> {
@@ -38,10 +40,15 @@ pub fn load_enrichment_defaults(path: &Path) -> EnrichmentConfigDefaults {
     EnrichmentConfigDefaults {
         asn_db: enrichment.asn_db,
         geo_db: enrichment.geo_db,
+        mmdb_driver: enrichment.mmdb_driver,
     }
 }
 
-pub fn merge_enrichment_defaults(asn_db: &mut Option<PathBuf>, geo_db: &mut Option<PathBuf>) {
+pub fn merge_enrichment_defaults(
+    asn_db: &mut Option<PathBuf>,
+    geo_db: &mut Option<PathBuf>,
+    mmdb_driver: &mut Option<String>,
+) {
     let Some(path) = default_flux_yaml_path() else {
         return;
     };
@@ -51,5 +58,8 @@ pub fn merge_enrichment_defaults(asn_db: &mut Option<PathBuf>, geo_db: &mut Opti
     }
     if geo_db.is_none() {
         *geo_db = defaults.geo_db;
+    }
+    if mmdb_driver.is_none() {
+        *mmdb_driver = defaults.mmdb_driver;
     }
 }

@@ -366,7 +366,7 @@ mod tests {
         let cache = SqliteEnrichmentCache::open(&path).expect("open");
         let ip = IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8));
         let profile = MmdbProfile {
-            kind: "asn",
+            kind: "asn".into(),
             build_epoch: 1_700_000_000,
         };
         let now = now_unix();
@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(cache.get_asn(ip, &profile, now).as_ref(), Some(&asn));
 
         let geo_profile = MmdbProfile {
-            kind: "geo",
+            kind: "geo".into(),
             build_epoch: 1_700_000_001,
         };
         let geo = GeoSnapshot {
