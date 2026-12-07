@@ -93,6 +93,51 @@ fn sample_record(initiator_octets: [u8; 4], responder_octets: [u8; 4]) -> Observ
 }
 
 #[test]
+fn mmdb_reload_emits_notice_after_file_replace() {
+    use flux::enrich::EnrichHub;
+    use flux::pipeline::SessionNotices;
+    use std::time::Duration;
+
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("asn.mmdb");
+    let ip = Ipv4Addr::new(203, 0, 113, 1);
+    write_test_asn_mmdb(&path, ip, 64_500, "v1");
+    let hub = EnrichHub::build(
+        Some(path.clone()),
+        None,
+        Vec::new(),
+        Vec::new(),
+        false,
+        None,
+        None,
+    )
+    .expect("hub");
+    let _ = hub.resolve_asn_label(&ip.octets());
+    assert!(hub.poll_reload_notices().is_empty());
+    // mtime comparison uses filesystem precision (often one second).
+    std::thread::sleep(Duration::from_secs(1));
+    write_test_asn_mmdb(&path, ip, 64_501, "v2");
+    let msgs = hub.poll_reload_notices();
+    assert_eq!(msgs.len(), 1, "msgs: {msgs:?}");
+    assert!(msgs[0].contains("reloaded asn"));
+    std::thread::sleep(Duration::from_secs(1));
+    write_test_asn_mmdb(&path, ip, 64_502, "v3");
+    let msgs2 = hub.poll_reload_notices();
+    assert_eq!(msgs2.len(), 1);
+    let mut notices = SessionNotices::new();
+    for line in msgs2 {
+        notices.push_line(line);
+    }
+    assert!(
+        notices
+            .modal_lines()
+            .iter()
+            .any(|l| l.contains("reloaded asn"))
+    );
+    hub.shutdown();
+}
+
+#[test]
 fn client_asn_view_and_server_country_filter() {
     let dir = TempDir::new().expect("tempdir");
     let asn_path = dir.path().join("asn.mmdb");

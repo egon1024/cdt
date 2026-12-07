@@ -21,6 +21,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use thiserror::Error;
 
 use crate::capture::{ListenerSpec, LiveCapture};
+use crate::enrich::EnrichHub;
 use crate::filter::NoopResolver;
 use crate::options::{FluxOptions, RateMode, ViewId, ViewSort};
 use crate::scale::hints::{HintEngine, ListenerMeasurements};
@@ -150,7 +151,7 @@ pub fn run_live(
     cap: LiveCapture,
     mut options: FluxOptions,
     listeners: Vec<ListenerSpec>,
-    session_notices: SessionNotices,
+    mut session_notices: SessionNotices,
 ) -> Result<(), TuiError> {
     apply_thread_priority(ThreadRole::Tui);
     cap.set_nonblocking()?;
@@ -165,6 +166,9 @@ pub fn run_live(
     let enrich_hub = options.build_enrich_hub()?;
     let enrichment_notices = options.enrichment_notices(enrich_hub.as_ref());
     enrichment_notices.emit_stderr();
+    for line in enrichment_notices.lines() {
+        session_notices.push_line(line);
+    }
     let eval_ctx = options.build_eval_context(&NoopResolver, Some(enrich_hub.clone()));
     let mut agg = Aggregator::new(
         options.window.clone(),
@@ -295,6 +299,9 @@ pub fn run_live(
             .unwrap_or(0);
         agg.tick(now);
         pipeline.drain_flow_timeouts(&mut agg, now);
+        if push_enrich_reload_notices(&enrich_hub, &mut pipeline.session_notices) {
+            force_redraw = true;
+        }
 
         if drain_events(
             &mut modal,
@@ -403,6 +410,15 @@ pub fn run_live(
     term.backend_mut().execute(LeaveAlternateScreen)?;
     enrich_hub.shutdown();
     Ok(())
+}
+
+fn push_enrich_reload_notices(hub: &EnrichHub, notices: &mut SessionNotices) -> bool {
+    let mut any = false;
+    for line in hub.poll_reload_notices() {
+        notices.push_line(line);
+        any = true;
+    }
+    any
 }
 
 fn wait_for_event(block: Duration) -> Result<bool, TuiError> {
