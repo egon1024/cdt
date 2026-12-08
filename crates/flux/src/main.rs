@@ -1,11 +1,19 @@
+use std::io::Write;
+
 use flux::args::Cli;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
-    if let Err(err) = Cli::parse_and_run() {
+    let code = if let Err(err) = Cli::parse_and_run() {
         eprintln!("flux: {err}");
-        std::process::exit(1);
-    }
+        1
+    } else {
+        0
+    };
+    // `process::exit` skips stdio destructors; stderr is block-buffered when redirected to a file.
+    let _ = std::io::stderr().flush();
+    let _ = std::io::stdout().flush();
+    std::process::exit(code);
 }

@@ -20,8 +20,14 @@ pub use replay::{ReplayOutcome, replay_file};
 pub use scaled_replay::replay_file_scaled;
 pub use stats::{StatusBar, StatusLine, WatchInput};
 
+use std::io::Write;
+
 use crate::options::{FluxOptions, WindowMode};
 use thiserror::Error;
+
+fn flush_diag_stderr() {
+    let _ = std::io::stderr().flush();
+}
 
 #[derive(Debug, Error)]
 pub enum PipelineError {
@@ -77,6 +83,7 @@ pub fn run_watch(
         eprintln!("{}", crate::capture::opened_interfaces_message(&listeners));
         let session_notices = SessionNotices::for_live_listeners(&listeners);
         session_notices.emit_stderr();
+        flush_diag_stderr();
         if listeners.iter().any(|s| s.capture_threads > 1) {
             if let Some(detail) = crate::capture::live::fanout_probe_error() {
                 return Err(PipelineError::Config(format!(
