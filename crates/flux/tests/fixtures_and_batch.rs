@@ -1,28 +1,16 @@
+mod common;
+
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
 
 use flux::capture::{open_packet_source, sniff_format};
 use tempfile::tempdir;
-
-static CARGO_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
-
-fn regenerate_fixtures(dir: &std::path::Path) {
-    let lock = CARGO_MUTEX.get_or_init(|| Mutex::new(()));
-    let _g = lock.lock().unwrap();
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
 
 #[test]
 fn fixtures_are_byte_identical_across_runs() {
     let d1 = tempdir().unwrap();
     let d2 = tempdir().unwrap();
-    regenerate_fixtures(d1.path());
-    regenerate_fixtures(d2.path());
+    common::regenerate_fixtures(d1.path());
+    common::regenerate_fixtures(d2.path());
     for name in [
         "udp-basic.pcap",
         "enrichment-geo.pcap",
@@ -44,7 +32,7 @@ fn fixtures_are_byte_identical_across_runs() {
 #[test]
 fn batch_replay_is_deterministic() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("udp-basic.pcap");
     assert_eq!(sniff_format(&pcap).unwrap(), "pcap");
 
@@ -64,7 +52,7 @@ fn batch_replay_is_deterministic() {
 #[test]
 fn pcap_round_trip_open() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let mut src =
         open_packet_source(Some(dir.path().join("udp-basic.pcap").to_str().unwrap())).unwrap();
     let mut n = 0usize;

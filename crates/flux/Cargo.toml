@@ -53,6 +53,7 @@ default = ["tui"]
 tui = []
 
 [dev-dependencies]
+libc = "0.2"
 mmdb-writer = "0.1.0"
 ipnet = "2.10"
 tempfile = "3.14"

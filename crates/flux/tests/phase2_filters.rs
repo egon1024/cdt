@@ -1,22 +1,15 @@
+mod common;
+
 use std::process::Command;
 use std::time::Instant;
 
 use flux::options::FluxOptions;
 use tempfile::tempdir;
 
-fn regenerate_fixtures(dir: &std::path::Path) {
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
-
 #[test]
 fn ede_fixture_multi_code_counts() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("edns-ede.pcap");
     let out = Command::new(bin)
@@ -42,7 +35,7 @@ fn ede_fixture_multi_code_counts() {
 #[test]
 fn large_fixture_recompute_timing() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("large.pcap");
     let t0 = Instant::now();
@@ -65,7 +58,7 @@ fn large_fixture_recompute_timing() {
 #[test]
 fn g2_step1_qtype_or_and_negation() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("udp-basic.pcap");
 
@@ -109,7 +102,7 @@ fn g2_step1_qtype_or_and_negation() {
 #[test]
 fn g2_step1_qname_suffix_view() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("udp-basic.pcap");
     let out = Command::new(bin)
@@ -134,7 +127,7 @@ fn g2_step1_qname_suffix_view() {
 #[test]
 fn preset_malformed_and_filter_header() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("udp-basic.pcap");
     let out = Command::new(bin)
@@ -155,7 +148,7 @@ fn preset_malformed_and_filter_header() {
 #[test]
 fn g2_filter_file_header_and_narrowing() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let yaml_path = dir.path().join("ptr-only.yaml");
     std::fs::write(&yaml_path, "all:\n  - qtype: PTR\n").unwrap();
     let bin = env!("CARGO_BIN_EXE_flux");
@@ -179,7 +172,7 @@ fn g2_filter_file_header_and_narrowing() {
 #[test]
 fn time_bounds_limit_packets() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let opts = FluxOptions::parse(&["+start=0".into(), "+end=0".into()]).unwrap();
     assert!(opts.within_time_bounds(0.0));
     assert!(!opts.within_time_bounds(1.0));

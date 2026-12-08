@@ -1,16 +1,9 @@
+mod common;
+
 use std::path::Path;
 use std::process::Command;
 
 use tempfile::tempdir;
-
-fn regenerate_fixtures(dir: &Path) {
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
 
 fn replay(pcap: &Path, extra: &[&str]) -> String {
     let mut args = vec!["watch", "-r", pcap.to_str().unwrap()];
@@ -36,7 +29,7 @@ fn row(out: &str, key: &str) -> Vec<String> {
 #[test]
 fn unanswered_queries_are_not_counted_twice() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let out = replay(&dir.path().join("unanswered.pcap"), &["+views=dst"]);
     assert_eq!(row(&out, "192.0.2.53")[1], "20", "{out}");
     assert!(out.contains("counted 20 in window"), "{out}");
@@ -46,7 +39,7 @@ fn unanswered_queries_are_not_counted_twice() {
 #[test]
 fn latency_view_reports_unanswered_queries() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let out = replay(&dir.path().join("unanswered.pcap"), &["+views=latency-dst"]);
     assert_eq!(row(&out, "192.0.2.53").last().unwrap(), "20", "{out}");
 }
@@ -54,7 +47,7 @@ fn latency_view_reports_unanswered_queries() {
 #[test]
 fn unanswered_preset_counts_each_timed_out_query_once() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let out = replay(
         &dir.path().join("unanswered.pcap"),
         &["+preset=unanswered", "+views=dst"],
@@ -66,7 +59,7 @@ fn unanswered_preset_counts_each_timed_out_query_once() {
 #[test]
 fn pairing_does_not_inflate_query_counts() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("large.pcap");
     let paired = replay(&pcap, &["+views=src"]);
     let unpaired = replay(&pcap, &["+views=src", "+pairing=off"]);

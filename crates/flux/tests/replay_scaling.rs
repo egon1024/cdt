@@ -1,17 +1,10 @@
+mod common;
+
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use tempfile::tempdir;
-
-fn regenerate_fixtures(dir: &Path) {
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
 
 /// Copy the first `keep` records of a classic little-endian pcap.
 fn truncate_pcap(src: &Path, dst: &Path, keep: usize) {
@@ -45,7 +38,7 @@ fn replay_time(pcap: &Path) -> Duration {
 #[test]
 fn replay_time_scales_linearly_with_packet_count() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let large = dir.path().join("large.pcap");
     let quarter = dir.path().join("quarter.pcap");
     truncate_pcap(&large, &quarter, 3_000);

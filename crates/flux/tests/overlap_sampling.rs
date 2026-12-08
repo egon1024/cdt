@@ -1,23 +1,15 @@
-use std::path::Path;
+mod common;
+
 use std::process::Command;
 
 use tempfile::tempdir;
-
-fn regenerate_fixtures(dir: &Path) {
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
 
 // `dup-two-iface.pcapng` holds one query captured on both br0 and v0.
 
 #[test]
 fn duplicated_replay_always_reports_overlap() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("dup-two-iface.pcapng");
     for _ in 0..5 {
         let out = Command::new(env!("CARGO_BIN_EXE_flux"))

@@ -1,23 +1,10 @@
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+mod common;
 
 use flux::capture::{InterfaceTable, NetInterface, PortSet, initiator_is_src, resolve_listeners};
 use flux::scale::hints::HintEngine;
 use flux::scale::hints::{ListenerMeasurements, ParseThreadMeasurements};
 use tempfile::tempdir;
-
-static CARGO_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
-
-fn regenerate_fixtures(dir: &std::path::Path) {
-    let lock = CARGO_MUTEX.get_or_init(|| Mutex::new(()));
-    let _g = lock.lock().unwrap();
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
 
 fn flux_run(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_flux"))
@@ -29,7 +16,7 @@ fn flux_run(args: &[&str]) -> std::process::Output {
 #[test]
 fn port_5353_fixture_counted() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("port5353.pcap");
     let out = flux_run(&[
         "watch",
@@ -57,7 +44,7 @@ fn server_to_server_qr_roles() {
 #[test]
 fn flow_threads_four_matches_single_totals() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("udp-basic.pcap");
     let base = flux_run(&["watch", "-r", pcap.to_str().unwrap(), "+views=src"]);
     assert!(base.status.success());
@@ -81,7 +68,7 @@ fn flow_threads_four_matches_single_totals() {
 #[test]
 fn worker_resize_preserves_totals() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("large.pcap");
     let once = flux_run(&[
         "watch",
@@ -107,7 +94,7 @@ fn worker_resize_preserves_totals() {
 #[test]
 fn overload_shrink_shows_effective_window() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("large.pcap");
     let out = flux_run(&[
         "watch",
@@ -129,7 +116,7 @@ fn overload_shrink_shows_effective_window() {
 #[test]
 fn overload_policies_emit_markers() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("large.pcap");
     for pol in ["drop", "sample", "compact"] {
         let out = flux_run(&[

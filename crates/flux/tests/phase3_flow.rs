@@ -1,21 +1,14 @@
+mod common;
+
 use std::process::Command;
 
 use flux::options::FluxOptions;
 use tempfile::tempdir;
 
-fn regenerate_fixtures(dir: &std::path::Path) {
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
-
 #[test]
 fn fragmented_defrag_on_counts_response() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("fragmented.pcap");
     let out = Command::new(bin)
@@ -41,7 +34,7 @@ fn fragmented_defrag_on_counts_response() {
 #[test]
 fn fragmented_defrag_off_unparsed_counter() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("fragmented.pcap");
     let out = Command::new(bin)
@@ -61,7 +54,7 @@ fn fragmented_defrag_off_unparsed_counter() {
 #[test]
 fn tcp_modes_split_fixture() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("tcp-split.pcap");
     let full = Command::new(bin)
@@ -110,7 +103,7 @@ fn tcp_modes_split_fixture() {
 #[test]
 fn latency_view_on_basic_fixture() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("udp-basic.pcap");
     let out = Command::new(bin)
@@ -131,7 +124,7 @@ fn latency_view_on_basic_fixture() {
 #[test]
 fn unanswered_preset_lists_queries() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("unanswered.pcap");
     let out = Command::new(bin)
@@ -152,7 +145,7 @@ fn unanswered_preset_lists_queries() {
 #[test]
 fn pair_max_eviction_visible() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("unanswered.pcap");
     let out = Command::new(bin)
@@ -171,7 +164,7 @@ fn pair_max_eviction_visible() {
 #[test]
 fn pairing_off_note() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let bin = env!("CARGO_BIN_EXE_flux");
     let pcap = dir.path().join("udp-basic.pcap");
     let out = Command::new(bin)

@@ -1,21 +1,9 @@
+mod common;
+
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
 
 use flux::capture::{MockTopology, discover_topology, topology_duplicate_hints};
 use tempfile::tempdir;
-
-static CARGO_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
-
-fn regenerate_fixtures(dir: &std::path::Path) {
-    let lock = CARGO_MUTEX.get_or_init(|| Mutex::new(()));
-    let _g = lock.lock().unwrap();
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
 
 fn flux_run(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_flux"))
@@ -36,7 +24,7 @@ fn topology_bridge_mock_hint() {
 #[test]
 fn dedup_halves_duplicate_iface_counts() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("dup-two-iface.pcapng");
     let base = flux_run(&[
         "watch",
@@ -83,7 +71,7 @@ fn dedup_halves_duplicate_iface_counts() {
 #[test]
 fn overlap_table_in_replay_status() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("dup-two-iface.pcapng");
     let out = flux_run(&[
         "watch",
@@ -104,7 +92,7 @@ fn overlap_table_in_replay_status() {
 #[test]
 fn vlan_view_and_filter() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("vlan.pcap");
     let all = flux_run(&[
         "watch",
@@ -161,7 +149,7 @@ fn vlan_view_and_filter() {
 #[test]
 fn dup_fixture_iface_names_distinct() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("dup-two-iface.pcapng");
     let out = flux_run(&[
         "watch",

@@ -1,15 +1,8 @@
+mod common;
+
 use std::process::Command;
 
 use tempfile::tempdir;
-
-fn regenerate_fixtures(dir: &std::path::Path) {
-    let status = Command::new(env!("CARGO"))
-        .args(["run", "-p", "flux", "--example", "make-fixtures", "--"])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
 
 fn flux_run(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_flux"))
@@ -21,7 +14,7 @@ fn flux_run(args: &[&str]) -> std::process::Output {
 #[test]
 fn batch_rate_window_and_tick_differ() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("udp-basic.pcap");
     let p = pcap.to_str().unwrap();
     let window = flux_run(&[
@@ -45,7 +38,7 @@ fn batch_rate_window_and_tick_differ() {
 #[test]
 fn replay_window_15s_pairing_off_matches_steady_qps() {
     let dir = tempdir().unwrap();
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("large.pcap");
     let p = pcap.to_str().unwrap();
     let out = flux_run(&[

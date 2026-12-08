@@ -1,29 +1,14 @@
 //! Regression checks for OpenSpec G6 lab step 1 (missing ASN database notice).
 
-use std::process::Command;
+mod common;
 
-fn regenerate_fixtures(dir: &std::path::Path) {
-    let status = Command::new(env!("CARGO"))
-        .args([
-            "run",
-            "-q",
-            "-p",
-            "flux",
-            "--example",
-            "make-fixtures",
-            "--",
-        ])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures");
-    assert!(status.success());
-}
+use std::process::Command;
 
 #[test]
 fn missing_asn_db_notice_for_client_asn_view() {
     let bin = env!("CARGO_BIN_EXE_flux");
     let dir = tempfile::tempdir().expect("tempdir");
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("udp-basic.pcap");
     let out = Command::new(bin)
         .args([
@@ -61,7 +46,7 @@ fn enrichment_geo_fixture_produces_asn_rows_with_test_mmdb() {
     use tempfile::TempDir;
 
     let dir = TempDir::new().expect("tempdir");
-    regenerate_fixtures(dir.path());
+    common::regenerate_fixtures(dir.path());
     let asn_path = dir.path().join("asn.mmdb");
     let client = Ipv4Addr::new(8, 8, 4, 4);
     let mut writer = Writer::new("GeoLite2-ASN");
