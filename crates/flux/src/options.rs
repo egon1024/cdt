@@ -452,6 +452,11 @@ impl FluxOptions {
         listener_count > 1 || self.effective_flow_threads() > 1 || self.workers > 1
     }
 
+    /// Live capture threads separate from the TUI when fanout or scale pools are active.
+    pub fn uses_split_capture(&self, listeners: &[crate::capture::ListenerSpec]) -> bool {
+        self.uses_split_pipeline(listeners.len()) || listeners.iter().any(|l| l.capture_threads > 1)
+    }
+
     pub fn memory_limit_bytes(&self) -> usize {
         effective_mem_limit(self.mem_limit_bytes)
     }

@@ -19,7 +19,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 use thiserror::Error;
 
-use crate::capture::{ListenerSpec, LiveCapture};
+use crate::capture::{ListenerSpec, parse_l3};
+use crate::flow::packet_fingerprint;
+use crate::scale::OverlapTracker;
+
+use super::live_capture::LivePacketSource;
 use crate::enrich::EnrichHub;
 use crate::filter::NoopResolver;
 use crate::options::{FluxOptions, RateMode, ViewId, ViewSort};
@@ -137,6 +141,44 @@ impl ViewFormatCache {
     }
 }
 
+fn live_interface_title(listeners: &[ListenerSpec]) -> String {
+    listeners
+        .iter()
+        .map(|l| {
+            if l.capture_threads > 1 {
+                format!("{}:threads={}", l.iface, l.capture_threads)
+            } else {
+                l.iface.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn listener_measurements(
+    listeners: &[ListenerSpec],
+    tick_frames: &HashMap<String, u64>,
+    live_stats: &super::live_capture::PerListenerLiveStats,
+    refresh: Duration,
+) -> Vec<ListenerMeasurements> {
+    let secs = refresh.as_secs_f64().max(0.001);
+    listeners
+        .iter()
+        .map(|l| {
+            let iface = l.iface.clone();
+            let rate = tick_frames.get(&iface).copied().unwrap_or(0) as f64 / secs;
+            ListenerMeasurements {
+                iface,
+                rate_pps: rate,
+                drops: live_stats.drops.get(&l.iface).copied().unwrap_or(0),
+                capture_threads: l.capture_threads,
+                capture_busy_pct: 0,
+                capture_queue: 0,
+            }
+        })
+        .collect()
+}
+
 fn effective_window_secs(window: &WindowMode) -> Option<u64> {
     match window {
         WindowMode::All => None,
@@ -157,20 +199,16 @@ pub enum TuiError {
 }
 
 pub fn run_live(
-    cap: LiveCapture,
+    mut source: LivePacketSource,
     mut options: FluxOptions,
     listeners: Vec<ListenerSpec>,
     mut session_notices: SessionNotices,
 ) -> Result<(), TuiError> {
     apply_thread_priority(ThreadRole::Tui);
-    cap.set_nonblocking()?;
-    let iface = cap.iface().to_string();
-    let capture_threads = listeners
-        .iter()
-        .find(|l| l.iface == iface)
-        .map(|l| l.capture_threads)
-        .unwrap_or(1);
-    let fanout_group = cap.fanout_group;
+    let iface_title = live_interface_title(&listeners);
+    let capture_threads: u32 = listeners.iter().map(|l| l.capture_threads).sum();
+    let fanout_group = listeners.iter().find_map(|l| source.fanout_group(&l.iface));
+    let mut overlap = OverlapTracker::default();
     let filter = options.compile_filter(&NoopResolver)?;
     let enrich_hub = options.build_enrich_hub()?;
     let enrichment_notices = options.enrichment_notices(enrich_hub.as_ref());
@@ -235,9 +273,13 @@ pub fn run_live(
             &mut overlay_dismiss_redraw,
             &mut view_format_cache,
             &mut tick_rate,
-            &iface,
+            &listeners,
+            &iface_title,
             capture_threads,
             fanout_group,
+            &overlap,
+            &mut source,
+            refresh,
             &hint_engine,
             start,
             frames_since_draw,
@@ -248,9 +290,12 @@ pub fn run_live(
             force_redraw,
             overlay_dismiss_redraw,
             &mut term,
-            &iface,
+            &listeners,
+            &iface_title,
             capture_threads,
             fanout_group,
+            &overlap,
+            &mut source,
             &agg,
             &pipeline,
             &options,
@@ -271,7 +316,14 @@ pub fn run_live(
 
         let mut drained_this_turn = 0u64;
         while drained_this_turn < CAPTURE_DRAIN_BUDGET {
-            let chunk = drain_capture(&cap, &mut agg, &mut pipeline, &options, CAPTURE_DRAIN_CHUNK);
+            let chunk = drain_capture(
+                &mut source,
+                &mut overlap,
+                &mut agg,
+                &mut pipeline,
+                &options,
+                CAPTURE_DRAIN_CHUNK,
+            );
             if chunk == 0 {
                 break;
             }
@@ -288,9 +340,13 @@ pub fn run_live(
                 &mut overlay_dismiss_redraw,
                 &mut view_format_cache,
                 &mut tick_rate,
-                &iface,
+                &listeners,
+                &iface_title,
                 capture_threads,
                 fanout_group,
+                &overlap,
+                &mut source,
+                refresh,
                 &hint_engine,
                 start,
                 frames_since_draw,
@@ -301,9 +357,12 @@ pub fn run_live(
                 force_redraw,
                 overlay_dismiss_redraw,
                 &mut term,
-                &iface,
+                &listeners,
+                &iface_title,
                 capture_threads,
                 fanout_group,
+                &overlap,
+                &mut source,
                 &agg,
                 &pipeline,
                 &options,
@@ -343,9 +402,13 @@ pub fn run_live(
             &mut overlay_dismiss_redraw,
             &mut view_format_cache,
             &mut tick_rate,
-            &iface,
+            &listeners,
+            &iface_title,
             capture_threads,
             fanout_group,
+            &overlap,
+            &mut source,
+            refresh,
             &hint_engine,
             start,
             frames_since_draw,
@@ -356,9 +419,12 @@ pub fn run_live(
             force_redraw,
             overlay_dismiss_redraw,
             &mut term,
-            &iface,
+            &listeners,
+            &iface_title,
             capture_threads,
             fanout_group,
+            &overlap,
+            &mut source,
             &agg,
             &pipeline,
             &options,
@@ -380,9 +446,12 @@ pub fn run_live(
         if last_draw.elapsed() >= refresh {
             draw_live_frame(
                 &mut term,
-                &iface,
+                &listeners,
+                &iface_title,
                 capture_threads,
                 fanout_group,
+                &overlap,
+                &mut source,
                 &agg,
                 &pipeline,
                 &options,
@@ -415,9 +484,13 @@ pub fn run_live(
                 &mut overlay_dismiss_redraw,
                 &mut view_format_cache,
                 &mut tick_rate,
-                &iface,
+                &listeners,
+                &iface_title,
                 capture_threads,
                 fanout_group,
+                &overlap,
+                &mut source,
+                refresh,
                 &hint_engine,
                 start,
                 frames_since_draw,
@@ -429,9 +502,12 @@ pub fn run_live(
             force_redraw,
             overlay_dismiss_redraw,
             &mut term,
-            &iface,
+            &listeners,
+            &iface_title,
             capture_threads,
             fanout_group,
+            &overlap,
+            &mut source,
             &agg,
             &pipeline,
             &options,
@@ -483,9 +559,13 @@ fn drain_events(
     overlay_dismiss: &mut bool,
     view_format_cache: &mut ViewFormatCache,
     tick_rate: &mut TickRateTracker,
-    iface: &str,
+    listeners: &[ListenerSpec],
+    iface_title: &str,
     capture_threads: u32,
     fanout_group: Option<u32>,
+    overlap: &OverlapTracker,
+    source: &mut LivePacketSource,
+    refresh: Duration,
     hint_engine: &HintEngine,
     start: Instant,
     frames_since_draw: u64,
@@ -501,9 +581,13 @@ fn drain_events(
             overlay_dismiss,
             view_format_cache,
             tick_rate,
-            iface,
+            listeners,
+            iface_title,
             capture_threads,
             fanout_group,
+            overlap,
+            source,
+            refresh,
             hint_engine,
             start,
             frames_since_draw,
@@ -525,9 +609,13 @@ fn handle_one_event(
     overlay_dismiss: &mut bool,
     view_format_cache: &mut ViewFormatCache,
     tick_rate: &mut TickRateTracker,
-    iface: &str,
+    listeners: &[ListenerSpec],
+    iface_title: &str,
     capture_threads: u32,
     fanout_group: Option<u32>,
+    overlap: &OverlapTracker,
+    source: &mut LivePacketSource,
+    refresh: Duration,
     hint_engine: &HintEngine,
     start: Instant,
     frames_since_draw: u64,
@@ -541,23 +629,18 @@ fn handle_one_event(
             let had_overlay = modal.is_open();
             let view_before = view.clone();
             let show_missing_before = (options.enrich_show_unknown, options.ede_show_no_ede);
-            let hints = hint_engine.evaluate(
-                &[ListenerMeasurements {
-                    iface: iface.to_string(),
-                    rate_pps: frames_since_draw as f64,
-                    drops: agg.counters.capture_drops,
-                    capture_threads,
-                    capture_busy_pct: 0,
-                    capture_queue: 0,
-                }],
-                &pipeline.parse_measurements(),
-                0,
-                None,
-            );
+            let live_stats = source.stats_snapshot();
+            let mut tick_frames = HashMap::new();
+            if frames_since_draw > 0 && !listeners.is_empty() {
+                tick_frames.insert(listeners[0].iface.clone(), frames_since_draw);
+            }
+            let measurements = listener_measurements(listeners, &tick_frames, &live_stats, refresh);
+            let hints =
+                hint_engine.evaluate(&measurements, &pipeline.parse_measurements(), 0, None);
             let hint_lines = HintEngine::format_hints(&hints);
             let status = StatusBar {
                 input: WatchInput::Live {
-                    interfaces: vec![iface.to_string()],
+                    interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
                 },
                 window: options.window.clone(),
                 effective_window_secs: effective_window_secs(&agg.window),
@@ -576,12 +659,12 @@ fn handle_one_event(
                 pairing_enabled: options.pairing,
                 elapsed_secs: Some(start.elapsed().as_secs_f32()),
                 overload: None,
-                listener_stats: Vec::new(),
-                hints: Vec::new(),
+                listener_stats: overlap.format_listener_lines(),
+                hints: hints.clone(),
                 enrichment_misses: agg.window_totals.enrichment_misses,
             };
             let scroll_ctx = LiveTuiScrollContext {
-                iface,
+                iface: iface_title,
                 capture_threads,
                 fanout_group,
                 hint_lines: &hint_lines,
@@ -627,9 +710,12 @@ fn maybe_redraw(
     force_redraw: bool,
     overlay_dismiss: bool,
     term: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
-    iface: &str,
+    listeners: &[ListenerSpec],
+    iface_title: &str,
     capture_threads: u32,
     fanout_group: Option<u32>,
+    overlap: &OverlapTracker,
+    source: &mut LivePacketSource,
     agg: &Aggregator,
     pipeline: &LivePipeline,
     options: &FluxOptions,
@@ -662,9 +748,12 @@ fn maybe_redraw(
     } else {
         draw_live_frame(
             term,
-            iface,
+            listeners,
+            iface_title,
             capture_threads,
             fanout_group,
+            overlap,
+            source,
             agg,
             pipeline,
             options,
@@ -708,9 +797,12 @@ fn draw_cached_main_frame(
 #[allow(clippy::too_many_arguments)]
 fn draw_live_frame(
     term: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
-    iface: &str,
+    listeners: &[ListenerSpec],
+    iface_title: &str,
     capture_threads: u32,
     fanout_group: Option<u32>,
+    overlap: &OverlapTracker,
+    source: &mut LivePacketSource,
     agg: &Aggregator,
     pipeline: &LivePipeline,
     options: &FluxOptions,
@@ -726,29 +818,20 @@ fn draw_live_frame(
 ) -> Result<(), TuiError> {
     let recv_last = *frames_since_draw;
     *frames_since_draw = 0;
-    let hints = hint_engine.evaluate(
-        &[ListenerMeasurements {
-            iface: iface.to_string(),
-            rate_pps: recv_last as f64 / refresh.as_secs_f64().max(0.001),
-            drops: agg.counters.capture_drops,
-            capture_threads,
-            capture_busy_pct: 0,
-            capture_queue: 0,
-        }],
-        &pipeline.parse_measurements(),
-        0,
-        None,
-    );
+    let tick_frames = source.take_tick_frames();
+    let live_stats = source.stats_snapshot();
+    let measurements = listener_measurements(listeners, &tick_frames, &live_stats, refresh);
+    let hints = hint_engine.evaluate(&measurements, &pipeline.parse_measurements(), 0, None);
     let hint_lines = HintEngine::format_hints(&hints);
 
     let total = agg.total_in_window;
     let smart = agg.smart_qname_labels;
     let smart_tag = if smart { " smart-qname" } else { "" };
-    let title = format!("flux watch {iface}{smart_tag}");
+    let title = format!("flux watch {iface_title}{smart_tag}");
 
     let status = StatusBar {
         input: WatchInput::Live {
-            interfaces: vec![iface.to_string()],
+            interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
         },
         window: options.window.clone(),
         effective_window_secs: effective_window_secs(&agg.window),
@@ -767,8 +850,8 @@ fn draw_live_frame(
         pairing_enabled: options.pairing,
         elapsed_secs: Some(start.elapsed().as_secs_f32()),
         overload: None,
-        listener_stats: Vec::new(),
-        hints: Vec::new(),
+        listener_stats: overlap.format_listener_lines(),
+        hints: hints.clone(),
         enrichment_misses: agg.window_totals.enrichment_misses,
     };
 
@@ -846,7 +929,7 @@ fn draw_live_frame(
         render_modal(
             f,
             modal,
-            iface,
+            iface_title,
             capture_threads,
             fanout_group,
             pipeline,
@@ -860,22 +943,18 @@ fn draw_live_frame(
 }
 
 fn drain_capture(
-    cap: &LiveCapture,
+    source: &mut LivePacketSource,
+    overlap: &mut OverlapTracker,
     agg: &mut Aggregator,
     pipeline: &mut LivePipeline,
     options: &FluxOptions,
     max_packets: u64,
 ) -> u64 {
-    let mut n = 0u64;
-    while n < max_packets {
-        match cap.try_recv_packet() {
-            Ok(Some(pkt)) => {
-                pipeline.process_packet(agg, &pkt, options);
-                n += 1;
-            }
-            Ok(None) => break,
-            Err(_) => break,
+    source.drain(max_packets, |pkt| {
+        if let Ok(l3) = parse_l3(&pkt, options.family, &options.dns_ports) {
+            let fp = packet_fingerprint(&pkt, &l3);
+            overlap.observe(fp, pkt.iface.as_str());
         }
-    }
-    n
+        pipeline.process_packet(agg, &pkt, options);
+    })
 }

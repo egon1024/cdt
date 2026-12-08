@@ -1,6 +1,8 @@
 #[cfg(all(target_os = "linux", feature = "tui"))]
 mod config_panel;
 mod ingest;
+#[cfg(target_os = "linux")]
+pub mod live_capture;
 mod live_ingest;
 mod notices;
 mod replay;
@@ -81,19 +83,11 @@ pub fn run_watch(
                 )));
             }
         }
-        let iface = &listeners[0].iface;
-        let cap_opts = crate::capture::live::LiveCaptureOpts {
-            promisc: options.promisc,
-            fanout_group: 1,
-            fanout_slot: 0,
-            fanout_threads: listeners[0].capture_threads,
-        };
         if use_tui {
-            let cap = crate::capture::live::LiveCapture::open_with(iface, cap_opts)
+            let source = live_capture::LivePacketSource::open(&listeners, &options)
                 .map_err(PipelineError::Live)?;
-            return run_live_tui(cap, options, listeners, session_notices);
+            return run_live_tui(source, options, listeners, session_notices);
         }
-        let _ = cap_opts;
         Err(PipelineError::Config(
             "live capture requires a TTY; use -r for batch replay".into(),
         ))
@@ -114,14 +108,14 @@ pub fn run_watch(
 
 #[cfg(target_os = "linux")]
 fn run_live_tui(
-    cap: crate::capture::LiveCapture,
+    source: live_capture::LivePacketSource,
     options: FluxOptions,
     listeners: Vec<crate::capture::ListenerSpec>,
     session_notices: SessionNotices,
 ) -> Result<(), PipelineError> {
     #[cfg(feature = "tui")]
     {
-        tui::run_live(cap, options, listeners, session_notices).map_err(|e| match e {
+        tui::run_live(source, options, listeners, session_notices).map_err(|e| match e {
             tui::TuiError::Live(l) => PipelineError::Live(l),
             tui::TuiError::Io(io) => PipelineError::Config(io.to_string()),
             tui::TuiError::Options(o) => PipelineError::Options(o),
@@ -129,7 +123,7 @@ fn run_live_tui(
     }
     #[cfg(not(feature = "tui"))]
     {
-        let _ = (cap, options);
+        let _ = (source, options);
         Err(PipelineError::Config("TUI disabled".into()))
     }
 }
