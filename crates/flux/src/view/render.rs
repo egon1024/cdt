@@ -52,6 +52,7 @@ pub fn format_batch_tables(
     total: u64,
     key_cap: usize,
     show_no_ede: bool,
+    show_enrich_unknown: bool,
     terminal_width: Option<u16>,
     display: &TableDisplay,
 ) -> String {
@@ -73,7 +74,7 @@ pub fn format_batch_tables(
         if is_latency_view(view) {
             out.push_str(&format_latency_table(counts, view, limit, terminal_width));
         } else {
-            let mut rows = rows_for_view(counts, view, show_no_ede);
+            let mut rows = rows_for_view(counts, view, show_no_ede, show_enrich_unknown);
             let mut rated: Vec<(String, u64, f64)> = rows
                 .drain(..)
                 .map(|(key, count)| {
@@ -359,8 +360,8 @@ mod tests {
     fn batch_output_stable() {
         let c = ViewCounts::default();
         let d = default_display();
-        let a = format_batch_tables(&c, &[ViewId::Sources], 10, 0, 50, false, None, &d);
-        let b = format_batch_tables(&c, &[ViewId::Sources], 10, 0, 50, false, None, &d);
+        let a = format_batch_tables(&c, &[ViewId::Sources], 10, 0, 50, false, false, None, &d);
+        let b = format_batch_tables(&c, &[ViewId::Sources], 10, 0, 50, false, false, None, &d);
         assert_eq!(a, b);
     }
 
@@ -374,7 +375,7 @@ mod tests {
             effective_window_secs: Some(30),
             ..TableDisplay::default()
         };
-        let out = format_batch_tables(&c, &[ViewId::Sources], 10, 300, 50, false, None, &d);
+        let out = format_batch_tables(&c, &[ViewId::Sources], 10, 300, 50, false, false, None, &d);
         assert!(out.contains("Rate"));
         assert!(out.contains("10.0"));
         assert!(out.contains("+rate=window"));
@@ -385,7 +386,17 @@ mod tests {
         let mut c = ViewCounts::default();
         c.sources.insert("a.com".into(), 5);
         let d = default_display();
-        let out = format_batch_tables(&c, &[ViewId::Sources], 10, 5, 50, false, Some(120), &d);
+        let out = format_batch_tables(
+            &c,
+            &[ViewId::Sources],
+            10,
+            5,
+            50,
+            false,
+            false,
+            Some(120),
+            &d,
+        );
         let row = out.lines().find(|l| l.contains("a.com")).expect("row");
         assert!(
             row.chars().count() < 40,
@@ -400,7 +411,17 @@ mod tests {
             .insert("averylonglabel.another.example.com".into(), 42);
         let tw = 44u16;
         let d = default_display();
-        let out = format_batch_tables(&c, &[ViewId::Sources], 10, 42, 80, false, Some(tw), &d);
+        let out = format_batch_tables(
+            &c,
+            &[ViewId::Sources],
+            10,
+            42,
+            80,
+            false,
+            false,
+            Some(tw),
+            &d,
+        );
         let row = out
             .lines()
             .find(|l| l.starts_with("  ") && (l.contains('…') || l.contains(".com")))
@@ -433,7 +454,7 @@ mod tests {
             effective_window_secs: Some(10),
             ..TableDisplay::default()
         };
-        let out = format_batch_tables(&c, &[ViewId::Sources], 10, 110, 50, false, None, &d);
+        let out = format_batch_tables(&c, &[ViewId::Sources], 10, 110, 50, false, false, None, &d);
         let data: Vec<_> = out
             .lines()
             .filter(|l| l.starts_with("  ") && !l.contains("Name"))
@@ -463,8 +484,28 @@ mod tests {
             replay_wall_secs: Some(6.0),
             ..TableDisplay::default()
         };
-        let w = format_batch_tables(&c, &[ViewId::Sources], 5, 60, 50, false, None, &window_d);
-        let t = format_batch_tables(&c, &[ViewId::Sources], 5, 60, 50, false, None, &tick_d);
+        let w = format_batch_tables(
+            &c,
+            &[ViewId::Sources],
+            5,
+            60,
+            50,
+            false,
+            false,
+            None,
+            &window_d,
+        );
+        let t = format_batch_tables(
+            &c,
+            &[ViewId::Sources],
+            5,
+            60,
+            50,
+            false,
+            false,
+            None,
+            &tick_d,
+        );
         assert_ne!(w, t);
     }
 }

@@ -5,7 +5,7 @@ use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
-use crate::options::ViewId;
+use crate::options::{TuiViewPickerLine, ViewId};
 use crate::window::Aggregator;
 
 use super::config_panel::format_config_lines;
@@ -161,7 +161,7 @@ pub fn handle_key(
 
     match modal.clone() {
         Modal::QnameLevelInput { buf } => handle_qname_input(modal, view, code, buf),
-        Modal::ViewPicker { .. } => handle_view_picker(modal, view, options, code),
+        Modal::ViewPicker { .. } => handle_view_picker(modal, view, agg, options, code),
         Modal::PanelPicker { .. } => handle_panel_picker(modal, pipeline, code),
         Modal::Workers { .. } => handle_workers_modal(modal, pipeline, options, code),
         Modal::Help { .. }
@@ -224,8 +224,12 @@ fn try_modal_launcher(
     if launcher_suppressed(modal, code) {
         return None;
     }
-    let catalog = ViewId::tui_catalog(options);
-    let cursor = catalog.iter().position(|v| v == view).unwrap_or(0);
+    let needs = options.enrichment_requirements_for(Some(view));
+    let picker_lines = ViewId::tui_picker_lines(&needs, options);
+    let cursor = picker_lines
+        .iter()
+        .position(|l| matches!(l, TuiViewPickerLine::View(v) if v == view))
+        .unwrap_or(0);
     let next = match code {
         KeyCode::Char('p') => Some(Modal::PanelPicker { scroll: 0 }),
         KeyCode::Char('v') => Some(Modal::ViewPicker { scroll: 0, cursor }),
@@ -280,8 +284,22 @@ fn handle_qname_input(
     }
 }
 
-fn cycle_tui_view(view: &mut ViewId, options: &crate::options::FluxOptions, forward: bool) {
-    let catalog = ViewId::tui_catalog(options);
+fn apply_live_enrich_needs(
+    agg: &mut Aggregator,
+    options: &crate::options::FluxOptions,
+    view: &ViewId,
+) {
+    agg.eval_ctx.enrich_needs = options.enrichment_requirements_for(Some(view));
+}
+
+fn cycle_tui_view(
+    view: &mut ViewId,
+    agg: &mut Aggregator,
+    options: &crate::options::FluxOptions,
+    forward: bool,
+) {
+    let needs = options.enrichment_requirements_for(Some(view));
+    let catalog = ViewId::tui_cycle_views(&needs, options);
     if catalog.is_empty() {
         return;
     }
@@ -292,6 +310,32 @@ fn cycle_tui_view(view: &mut ViewId, options: &crate::options::FluxOptions, forw
         (idx + catalog.len() - 1) % catalog.len()
     };
     *view = catalog[next].clone();
+    apply_live_enrich_needs(agg, options, view);
+}
+
+fn picker_focus_step(lines: &[TuiViewPickerLine], cursor: usize, down: bool) -> usize {
+    if lines.is_empty() {
+        return 0;
+    }
+    if down {
+        let mut i = cursor + 1;
+        while i < lines.len() {
+            if matches!(lines[i], TuiViewPickerLine::View(_)) {
+                return i;
+            }
+            i += 1;
+        }
+        cursor
+    } else {
+        let mut i = cursor;
+        while i > 0 {
+            i -= 1;
+            if matches!(lines[i], TuiViewPickerLine::View(_)) {
+                return i;
+            }
+        }
+        cursor
+    }
 }
 
 fn view_action(code: KeyCode) -> Option<ViewId> {
@@ -337,6 +381,7 @@ fn panel_action(code: KeyCode) -> Option<PanelAction> {
 fn handle_view_picker(
     modal: &mut Modal,
     view: &mut ViewId,
+    agg: &mut Aggregator,
     options: &crate::options::FluxOptions,
     code: KeyCode,
 ) -> KeyResult {
@@ -346,24 +391,24 @@ fn handle_view_picker(
             force_redraw: false,
         };
     };
-    let catalog = ViewId::tui_catalog(options);
-    if catalog.is_empty() {
+    let needs = options.enrichment_requirements_for(Some(view));
+    let lines = ViewId::tui_picker_lines(&needs, options);
+    if lines.is_empty() {
         return KeyResult {
             quit: false,
             force_redraw: false,
         };
     }
-    let max = catalog.len() - 1;
     if matches!(code, KeyCode::Up | KeyCode::Char('k')) {
-        *cursor = cursor.saturating_sub(1);
-        *scroll = (*scroll).min(cursor.saturating_sub(2) as u16);
+        *cursor = picker_focus_step(&lines, *cursor, false);
+        *scroll = (*scroll).min((*cursor as u16).saturating_sub(2));
         return KeyResult {
             quit: false,
             force_redraw: true,
         };
     }
     if matches!(code, KeyCode::Down | KeyCode::Char('j')) {
-        *cursor = (*cursor + 1).min(max);
+        *cursor = picker_focus_step(&lines, *cursor, true);
         if *cursor as u16 > *scroll + 12 {
             *scroll = (*cursor as u16).saturating_sub(2);
         }
@@ -373,8 +418,11 @@ fn handle_view_picker(
         };
     }
     if code == KeyCode::Enter {
-        *view = catalog[*cursor].clone();
-        modal.dismiss();
+        if let TuiViewPickerLine::View(v) = &lines[*cursor] {
+            *view = v.clone();
+            apply_live_enrich_needs(agg, options, view);
+            modal.dismiss();
+        }
         return KeyResult {
             quit: false,
             force_redraw: true,
@@ -382,6 +430,7 @@ fn handle_view_picker(
     }
     if let Some(v) = view_action(code) {
         *view = v;
+        apply_live_enrich_needs(agg, options, view);
         modal.dismiss();
         return KeyResult {
             quit: false,
@@ -524,15 +573,19 @@ fn handle_main_keys(
                 crate::options::ViewSort::Rate => crate::options::ViewSort::Count,
             };
         }
+        KeyCode::Char('U') => {
+            options.enrich_show_unknown = !options.enrich_show_unknown;
+        }
         KeyCode::Tab => {
-            cycle_tui_view(view, options, true);
+            cycle_tui_view(view, agg, options, true);
         }
         KeyCode::BackTab => {
-            cycle_tui_view(view, options, false);
+            cycle_tui_view(view, agg, options, false);
         }
         other => {
             if let Some(v) = view_action(other) {
                 *view = v;
+                apply_live_enrich_needs(agg, options, view);
             }
         }
     }
@@ -562,7 +615,12 @@ pub fn render_modal(
         Modal::None => return,
         Modal::Help { scroll } => ("Help", help_lines(smart_qname, options), *scroll),
         Modal::ViewPicker { scroll, cursor } => {
-            ("Views", view_picker_lines(options, *cursor), *scroll)
+            let needs = options.enrichment_requirements_for(None);
+            (
+                "Views",
+                view_picker_display_lines(options, &needs, *cursor),
+                *scroll,
+            )
         }
         Modal::PanelPicker { scroll } => (
             "Panels",
@@ -673,7 +731,8 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
     let mut lines = vec![
         "Views (main table)".into(),
         "  v             view picker — enrichment, latency, iface, qname levels".into(),
-        "  Tab / S-Tab   cycle views (same list as picker)".into(),
+        "  Tab / S-Tab   cycle views (picker list; skips section headers)".into(),
+        "  U             toggle enrichment (unknown) rows in ASN/geo tables".into(),
         "  s d t r o     sources, destinations, qtype, rcode, opcode (shortcuts)".into(),
         "  1–9           qname grouping at label level N (shortcut)".into(),
         "  l             set qname level (1–9) via prompt".into(),
@@ -734,15 +793,32 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
     lines
 }
 
-fn view_picker_lines(options: &crate::options::FluxOptions, cursor: usize) -> Vec<String> {
+fn view_picker_display_lines(
+    options: &crate::options::FluxOptions,
+    needs: &crate::enrich::EnrichmentNeeds,
+    cursor: usize,
+) -> Vec<String> {
     let mut lines = vec![
         "↑/↓ or j/k to move · Enter to select · Esc to close".into(),
         "Single-key s d t r o 1-9 still work when this picker is open".into(),
         "".into(),
     ];
-    for (i, id) in ViewId::tui_catalog(options).into_iter().enumerate() {
-        let mark = if i == cursor { '>' } else { ' ' };
-        lines.push(format!("{mark} {}", id.tui_label()));
+    for (i, entry) in ViewId::tui_picker_lines(needs, options)
+        .into_iter()
+        .enumerate()
+    {
+        match entry {
+            TuiViewPickerLine::Section(title) => {
+                if !lines.last().is_some_and(|l: &String| l.is_empty()) {
+                    lines.push(String::new());
+                }
+                lines.push(format!("── {title} ──"));
+            }
+            TuiViewPickerLine::View(id) => {
+                let mark = if i == cursor { '>' } else { ' ' };
+                lines.push(format!("{mark} {}", id.tui_label()));
+            }
+        }
     }
     lines
 }

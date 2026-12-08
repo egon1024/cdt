@@ -199,7 +199,7 @@ fn client_asn_view_and_server_country_filter() {
     let rec = sample_record(client.octets(), server.octets());
     let filter = CompiledFilter::default();
     let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
-    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false, false);
     assert!(rows.iter().any(|(k, _)| k.contains("64496")));
 
     let opts = FluxOptions::parse(&[
@@ -257,9 +257,9 @@ fn ipinfo_lite_combined_asn_and_country() {
     let rec = sample_record(client.octets(), server.octets());
     let filter = CompiledFilter::default();
     let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
-    let asn_rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    let asn_rows = rows_for_view(&counts, &ViewId::ClientAsn, false, false);
     assert!(asn_rows.iter().any(|(k, _)| k.contains("15169")));
-    let country_rows = rows_for_view(&counts, &ViewId::ServerCountry, false);
+    let country_rows = rows_for_view(&counts, &ViewId::ServerCountry, false, false);
     assert!(country_rows.iter().any(|(k, _)| k.contains("DE")));
     hub.shutdown();
 }
@@ -290,7 +290,7 @@ fn enrich_miss_default_buckets_unknown_asn() {
     let rec = sample_record(unmapped.octets(), Ipv4Addr::new(1, 1, 1, 1).octets());
     let filter = CompiledFilter::default();
     let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
-    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false, false);
     assert!(rows.iter().any(|(k, c)| k == "Unknown" && *c == 1));
     assert_eq!(counts.enrichment_misses.client_asn, 1);
     hub.shutdown();
@@ -324,7 +324,7 @@ fn enrich_miss_counter_without_default() {
     let filter = CompiledFilter::default();
     let (counts, _) = build_counts_filtered(&[rec1, rec2], &[], &filter, &ctx);
     assert_eq!(counts.enrichment_misses.client_asn, 1);
-    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false, false);
     assert_eq!(rows.len(), 1);
     hub.shutdown();
 }
@@ -352,7 +352,7 @@ fn cidr_client_group_view_unmatched_row() {
     let rec = sample_record(client.octets(), Ipv4Addr::new(8, 8, 8, 8).octets());
     let filter = CompiledFilter::default();
     let (counts, _) = build_counts_filtered(std::slice::from_ref(&rec), &[], &filter, &ctx);
-    let rows = rows_for_view(&counts, &ViewId::Group("groups".into()), false);
+    let rows = rows_for_view(&counts, &ViewId::Group("groups".into()), false, false);
     assert!(rows.iter().any(|(k, c)| k == "(unmatched)" && *c == 1));
     hub.shutdown();
 }

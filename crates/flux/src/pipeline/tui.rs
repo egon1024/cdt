@@ -70,6 +70,7 @@ struct ViewFormatKey {
     rate_mode: RateMode,
     view_sort: ViewSort,
     tick_frame: u64,
+    enrich_show_unknown: bool,
 }
 
 /// Per-view counts from the previous TUI refresh (tick QPS).
@@ -95,10 +96,11 @@ impl TickRateTracker {
         view: ViewId,
         total_packets: u64,
         show_no_ede: bool,
+        show_enrich_unknown: bool,
         counts: &crate::view::ViewCounts,
     ) -> Option<HashMap<String, u64>> {
         if self.view != view || self.prev.is_empty() {
-            self.prev = rows_for_view(counts, &view, show_no_ede)
+            self.prev = rows_for_view(counts, &view, show_no_ede, show_enrich_unknown)
                 .into_iter()
                 .collect();
             self.view = view;
@@ -106,7 +108,7 @@ impl TickRateTracker {
             return None;
         }
         let prior = self.prev.clone();
-        self.prev = rows_for_view(counts, &view, show_no_ede)
+        self.prev = rows_for_view(counts, &view, show_no_ede, show_enrich_unknown)
             .into_iter()
             .collect();
         self.frame = total_packets;
@@ -200,6 +202,7 @@ pub fn run_live(
         .first()
         .cloned()
         .unwrap_or(ViewId::Sources);
+    agg.eval_ctx.enrich_needs = options.enrichment_requirements_for(Some(&view));
     let mut modal = if auto_open_notices {
         Modal::Notices { scroll: 0 }
     } else {
@@ -639,6 +642,7 @@ fn draw_live_frame(
             view.clone(),
             agg.counters.packets,
             options.ede_show_no_ede,
+            options.enrich_show_unknown,
             &agg.window_totals,
         )
     } else {
@@ -653,6 +657,7 @@ fn draw_live_frame(
         rate_mode: options.rate_mode,
         view_sort: options.view_sort,
         tick_frame: tick_rate.frame,
+        enrich_show_unknown: options.enrich_show_unknown,
     };
     let display = TableDisplay {
         rate_mode: options.rate_mode,
@@ -672,6 +677,7 @@ fn draw_live_frame(
             total,
             options.key_cap,
             options.ede_show_no_ede,
+            options.enrich_show_unknown,
             Some(table_width),
             &display,
         )

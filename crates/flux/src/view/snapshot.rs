@@ -576,7 +576,24 @@ fn accumulate_unanswered(c: &mut KeyedCounts, r: &ObservationRecord) {
     c.latency_qtype.entry(r.qtype).or_default().unanswered += 1;
 }
 
-pub fn rows_for_view(counts: &ViewCounts, view: &ViewId, show_no_ede: bool) -> Vec<(String, u64)> {
+fn string_map_rows(
+    map: &FastMap<String, u64>,
+    miss: u64,
+    show_unknown: bool,
+) -> Vec<(String, u64)> {
+    let mut rows: Vec<_> = map.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    if show_unknown && miss > 0 {
+        rows.push((crate::enrich::needs::ENRICH_UNKNOWN_LABEL.into(), miss));
+    }
+    rows
+}
+
+pub fn rows_for_view(
+    counts: &ViewCounts,
+    view: &ViewId,
+    show_no_ede: bool,
+    show_enrich_unknown: bool,
+) -> Vec<(String, u64)> {
     match view {
         ViewId::Sources => counts
             .sources
@@ -642,36 +659,36 @@ pub fn rows_for_view(counts: &ViewCounts, view: &ViewId, show_no_ede: bool) -> V
             .map(|(k, v)| (k.clone(), *v))
             .collect(),
         ViewId::LatencyDst | ViewId::LatencySrc | ViewId::LatencyQtype => Vec::new(),
-        ViewId::ClientAsn => counts
-            .client_asn
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect(),
-        ViewId::ServerAsn => counts
-            .server_asn
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect(),
-        ViewId::ClientCountry => counts
-            .client_country
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect(),
-        ViewId::ServerCountry => counts
-            .server_country
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect(),
-        ViewId::ClientCity => counts
-            .client_city
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect(),
-        ViewId::ServerCity => counts
-            .server_city
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect(),
+        ViewId::ClientAsn => string_map_rows(
+            &counts.client_asn,
+            counts.enrichment_misses.client_asn,
+            show_enrich_unknown,
+        ),
+        ViewId::ServerAsn => string_map_rows(
+            &counts.server_asn,
+            counts.enrichment_misses.server_asn,
+            show_enrich_unknown,
+        ),
+        ViewId::ClientCountry => string_map_rows(
+            &counts.client_country,
+            counts.enrichment_misses.client_country,
+            show_enrich_unknown,
+        ),
+        ViewId::ServerCountry => string_map_rows(
+            &counts.server_country,
+            counts.enrichment_misses.server_country,
+            show_enrich_unknown,
+        ),
+        ViewId::ClientCity => string_map_rows(
+            &counts.client_city,
+            counts.enrichment_misses.client_city,
+            show_enrich_unknown,
+        ),
+        ViewId::ServerCity => string_map_rows(
+            &counts.server_city,
+            counts.enrichment_misses.server_city,
+            show_enrich_unknown,
+        ),
         ViewId::Group(map_name) => counts
             .groups
             .iter()
@@ -688,7 +705,7 @@ pub fn counts_for_view(
     key_cap: usize,
     show_no_ede: bool,
 ) -> Vec<(String, u64)> {
-    let mut rows = rows_for_view(counts, view, show_no_ede);
+    let mut rows = rows_for_view(counts, view, show_no_ede, false);
     rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     apply_key_cap(&mut rows, key_cap);
     rows

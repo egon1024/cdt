@@ -71,6 +71,8 @@ pub struct FluxOptions {
     pub geo_db: Option<PathBuf>,
     pub mmdb_driver: Option<String>,
     pub enrich_miss_default: Option<String>,
+    /// When true, enrichment tables include an `(unknown)` row from miss counters.
+    pub enrich_show_unknown: bool,
     pub enrich_cache: bool,
     pub cidr_maps: Vec<(String, PathBuf)>,
     pub csv_maps: Vec<(String, PathBuf)>,
@@ -169,42 +171,118 @@ impl ViewId {
         }
     }
 
-    /// Views offered in the TUI picker (`v`) and Tab / Shift-Tab cycle.
-    pub fn tui_catalog(options: &FluxOptions) -> Vec<Self> {
+    /// Scrollable TUI view picker (`v`) and Tab cycle; enrichment rows follow active needs.
+    pub fn tui_picker_lines(
+        needs: &crate::enrich::EnrichmentNeeds,
+        options: &FluxOptions,
+    ) -> Vec<TuiViewPickerLine> {
         let mut out = vec![
-            Self::Sources,
-            Self::Destinations,
-            Self::Qtype,
-            Self::Rcode,
-            Self::Opcode,
-            Self::Interface,
-            Self::Vlan,
-            Self::Transport,
-            Self::Ede,
-            Self::ClientAsn,
-            Self::ServerAsn,
-            Self::ClientCountry,
-            Self::ServerCountry,
-            Self::ClientCity,
-            Self::ServerCity,
-            Self::LatencyDst,
-            Self::LatencySrc,
-            Self::LatencyQtype,
-            Self::LatencyClientAsn,
-            Self::LatencyServerAsn,
+            TuiViewPickerLine::Section("DNS names & codes"),
+            TuiViewPickerLine::View(Self::Sources),
+            TuiViewPickerLine::View(Self::Destinations),
+            TuiViewPickerLine::View(Self::Qtype),
+            TuiViewPickerLine::View(Self::Rcode),
+            TuiViewPickerLine::View(Self::Opcode),
         ];
+        out.push(TuiViewPickerLine::Section("QName levels"));
         for level in 1..=9u8 {
-            out.push(Self::QnameLevel(level));
+            out.push(TuiViewPickerLine::View(Self::QnameLevel(level)));
         }
-        let mut groups: Vec<_> = options
-            .cidr_maps
-            .iter()
-            .map(|(name, _)| Self::Group(name.clone()))
-            .collect();
-        groups.sort_by_key(|a| a.tui_label());
-        out.extend(groups);
+        out.push(TuiViewPickerLine::Section("Capture"));
+        out.extend([
+            TuiViewPickerLine::View(Self::Interface),
+            TuiViewPickerLine::View(Self::Vlan),
+            TuiViewPickerLine::View(Self::Transport),
+            TuiViewPickerLine::View(Self::Ede),
+        ]);
+        let asn_db = options.asn_db.is_some();
+        let geo_db = options.geo_db.is_some();
+        if needs.has_enrichment_views() || asn_db || geo_db {
+            out.push(TuiViewPickerLine::Section("Enrichment"));
+            if needs.client_asn || asn_db {
+                out.push(TuiViewPickerLine::View(Self::ClientAsn));
+            }
+            if needs.server_asn || asn_db {
+                out.push(TuiViewPickerLine::View(Self::ServerAsn));
+            }
+            if needs.client_country || geo_db {
+                out.push(TuiViewPickerLine::View(Self::ClientCountry));
+            }
+            if needs.server_country || geo_db {
+                out.push(TuiViewPickerLine::View(Self::ServerCountry));
+            }
+            if needs.client_city || geo_db {
+                out.push(TuiViewPickerLine::View(Self::ClientCity));
+            }
+            if needs.server_city || geo_db {
+                out.push(TuiViewPickerLine::View(Self::ServerCity));
+            }
+        }
+        let groups = active_group_views(options);
+        if !groups.is_empty() {
+            out.push(TuiViewPickerLine::Section("Client groups (active)"));
+            for g in groups {
+                out.push(TuiViewPickerLine::View(g));
+            }
+        }
+        if options.pairing {
+            out.push(TuiViewPickerLine::Section("Latency (pairing on)"));
+            out.extend([
+                TuiViewPickerLine::View(Self::LatencyDst),
+                TuiViewPickerLine::View(Self::LatencySrc),
+                TuiViewPickerLine::View(Self::LatencyQtype),
+            ]);
+            if needs.client_asn {
+                out.push(TuiViewPickerLine::View(Self::LatencyClientAsn));
+            }
+            if needs.server_asn {
+                out.push(TuiViewPickerLine::View(Self::LatencyServerAsn));
+            }
+        }
         out
     }
+
+    pub fn tui_cycle_views(
+        needs: &crate::enrich::EnrichmentNeeds,
+        options: &FluxOptions,
+    ) -> Vec<Self> {
+        Self::tui_picker_lines(needs, options)
+            .into_iter()
+            .filter_map(|line| match line {
+                TuiViewPickerLine::View(v) => Some(v),
+                TuiViewPickerLine::Section(_) => None,
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TuiViewPickerLine {
+    Section(&'static str),
+    View(ViewId),
+}
+
+fn active_group_views(options: &FluxOptions) -> Vec<ViewId> {
+    let mut names: Vec<String> = options
+        .batch_views
+        .iter()
+        .filter_map(|v| match v {
+            ViewId::Group(n) => Some(n.clone()),
+            _ => None,
+        })
+        .collect();
+    for tok in &options.filter_tokens {
+        let Some(rest) = tok.strip_prefix('+') else {
+            continue;
+        };
+        let field = rest.split(&['=', '>', '<', '~'][..]).next().unwrap_or(rest);
+        if let Some(name) = field.strip_prefix("client-group:") {
+            names.push(name.to_string());
+        }
+    }
+    names.sort();
+    names.dedup();
+    names.into_iter().map(ViewId::Group).collect()
 }
 
 #[derive(Debug, Clone)]
@@ -283,6 +361,7 @@ impl Default for FluxOptions {
             geo_db: None,
             mmdb_driver: None,
             enrich_miss_default: None,
+            enrich_show_unknown: false,
             enrich_cache: true,
             cidr_maps: Vec::new(),
             csv_maps: Vec::new(),
@@ -749,6 +828,19 @@ fn parse_plus_option(
         "enrich-miss-default" => {
             let v = require_value(key, value)?;
             opts.enrich_miss_default = Some(v.to_string());
+        }
+        "enrich-show-unknown" => {
+            let v = require_value(key, value)?;
+            opts.enrich_show_unknown = match v {
+                "on" | "true" | "1" => true,
+                "off" | "false" | "0" => false,
+                _ => {
+                    return Err(OptionsError::InvalidValue {
+                        name: "enrich-show-unknown".into(),
+                        detail: v.into(),
+                    });
+                }
+            };
         }
         "enrich-cache" => {
             let v = require_value(key, value)?;

@@ -1,3 +1,8 @@
+use crate::options::ViewId;
+
+/// Label for MMDB miss rows when `+enrich-show-unknown` is on (TUI **`U`**).
+pub const ENRICH_UNKNOWN_LABEL: &str = "(unknown)";
+
 /// Which enrichment dimensions are active for this session (views or filters).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct EnrichmentNeeds {
@@ -20,6 +25,23 @@ impl EnrichmentNeeds {
 
     pub fn needs_city_data(&self) -> bool {
         self.client_city || self.server_city
+    }
+
+    pub fn absorb_view(&mut self, view: &ViewId) {
+        match view {
+            ViewId::ClientAsn | ViewId::LatencyClientAsn => self.client_asn = true,
+            ViewId::ServerAsn | ViewId::LatencyServerAsn => self.server_asn = true,
+            ViewId::ClientCountry => self.client_country = true,
+            ViewId::ServerCountry => self.server_country = true,
+            ViewId::ClientCity => self.client_city = true,
+            ViewId::ServerCity => self.server_city = true,
+            ViewId::Group(_) => {}
+            _ => {}
+        }
+    }
+
+    pub fn has_enrichment_views(&self) -> bool {
+        self.needs_asn_db() || self.needs_geo_db()
     }
 }
 

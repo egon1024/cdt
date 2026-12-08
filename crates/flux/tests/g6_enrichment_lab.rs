@@ -133,7 +133,7 @@ fn enrichment_geo_fixture_produces_asn_rows_with_test_mmdb() {
         &CompiledFilter::default(),
         &ctx,
     );
-    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false);
+    let rows = rows_for_view(&counts, &ViewId::ClientAsn, false, false);
     assert!(rows.iter().any(|(k, _)| k.contains("15169")), "{rows:?}");
     assert!(
         dir.path().join("enrichment-geo.pcap").exists(),

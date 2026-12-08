@@ -147,12 +147,20 @@ impl FluxOptions {
     }
 
     pub fn enrichment_requirements(&self) -> EnrichmentNeeds {
+        self.enrichment_requirements_for(None)
+    }
+
+    /// Active enrichment dimensions from CLI views, filters, and optional live main view.
+    pub fn enrichment_requirements_for(&self, main_view: Option<&ViewId>) -> EnrichmentNeeds {
         let mut needs = EnrichmentNeeds::default();
         for view in &self.batch_views {
             needs.absorb_view(view);
         }
         for tok in &self.filter_tokens {
             needs.absorb_filter_token(tok);
+        }
+        if let Some(v) = main_view {
+            needs.absorb_view(v);
         }
         needs
     }
@@ -196,19 +204,6 @@ impl FluxOptions {
 }
 
 impl EnrichmentNeeds {
-    fn absorb_view(&mut self, view: &ViewId) {
-        match view {
-            ViewId::ClientAsn | ViewId::LatencyClientAsn => self.client_asn = true,
-            ViewId::ServerAsn | ViewId::LatencyServerAsn => self.server_asn = true,
-            ViewId::ClientCountry => self.client_country = true,
-            ViewId::ServerCountry => self.server_country = true,
-            ViewId::ClientCity => self.client_city = true,
-            ViewId::ServerCity => self.server_city = true,
-            ViewId::Group(_) => {}
-            _ => {}
-        }
-    }
-
     fn absorb_filter_token(&mut self, tok: &str) {
         let Some(rest) = tok.strip_prefix('+') else {
             return;

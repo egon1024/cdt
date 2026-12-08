@@ -157,6 +157,7 @@ pub fn replay_file_scaled(
         estimated_total,
         options.key_cap,
         options.ede_show_no_ede,
+        options.enrich_show_unknown,
         None,
         &display,
     );
