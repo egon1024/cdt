@@ -33,7 +33,7 @@ use super::notices::SessionNotices;
 use super::stats::{StatusBar, StatusLine, TUI_FOOTER_HINTS, WatchInput};
 use crate::scale::priority::{ThreadRole, apply_thread_priority};
 
-use super::tui_modal::{Modal, handle_key, render_modal};
+use super::tui_modal::{LiveTuiScrollContext, Modal, handle_key, render_modal};
 
 /// Per-loop packet budget; drained in smaller chunks so keys are handled between batches.
 const CAPTURE_DRAIN_BUDGET: u64 = 8_192;
@@ -127,6 +127,10 @@ impl ViewFormatCache {
         }
         self.entries.insert(key, text.clone());
         text
+    }
+
+    fn invalidate_all(&mut self) {
+        self.entries.clear();
     }
 }
 
@@ -226,6 +230,14 @@ pub fn run_live(
             &mut options,
             &mut force_redraw,
             &mut overlay_dismiss_redraw,
+            &mut view_format_cache,
+            &mut tick_rate,
+            &iface,
+            capture_threads,
+            fanout_group,
+            &hint_engine,
+            start,
+            frames_since_draw,
         )? {
             break 'live;
         }
@@ -241,7 +253,7 @@ pub fn run_live(
             &options,
             &hint_engine,
             &view,
-            &modal,
+            &mut modal,
             start,
             refresh,
             &mut frames_since_draw,
@@ -271,6 +283,14 @@ pub fn run_live(
                 &mut options,
                 &mut force_redraw,
                 &mut overlay_dismiss_redraw,
+                &mut view_format_cache,
+                &mut tick_rate,
+                &iface,
+                capture_threads,
+                fanout_group,
+                &hint_engine,
+                start,
+                frames_since_draw,
             )? {
                 break 'live;
             }
@@ -286,7 +306,7 @@ pub fn run_live(
                 &options,
                 &hint_engine,
                 &view,
-                &modal,
+                &mut modal,
                 start,
                 refresh,
                 &mut frames_since_draw,
@@ -318,6 +338,14 @@ pub fn run_live(
             &mut options,
             &mut force_redraw,
             &mut overlay_dismiss_redraw,
+            &mut view_format_cache,
+            &mut tick_rate,
+            &iface,
+            capture_threads,
+            fanout_group,
+            &hint_engine,
+            start,
+            frames_since_draw,
         )? {
             break 'live;
         }
@@ -333,7 +361,7 @@ pub fn run_live(
             &options,
             &hint_engine,
             &view,
-            &modal,
+            &mut modal,
             start,
             refresh,
             &mut frames_since_draw,
@@ -357,7 +385,7 @@ pub fn run_live(
                 &options,
                 &hint_engine,
                 &view,
-                &modal,
+                &mut modal,
                 start,
                 refresh,
                 &mut frames_since_draw,
@@ -382,6 +410,14 @@ pub fn run_live(
                 &mut options,
                 &mut force_redraw,
                 &mut overlay_dismiss_redraw,
+                &mut view_format_cache,
+                &mut tick_rate,
+                &iface,
+                capture_threads,
+                fanout_group,
+                &hint_engine,
+                start,
+                frames_since_draw,
             )?
         {
             break 'live;
@@ -398,7 +434,7 @@ pub fn run_live(
             &options,
             &hint_engine,
             &view,
-            &modal,
+            &mut modal,
             start,
             refresh,
             &mut frames_since_draw,
@@ -433,6 +469,7 @@ fn wait_for_event(block: Duration) -> Result<bool, TuiError> {
 }
 
 /// Non-blocking: drain every pending event from the terminal.
+#[allow(clippy::too_many_arguments)]
 fn drain_events(
     modal: &mut Modal,
     view: &mut ViewId,
@@ -441,6 +478,14 @@ fn drain_events(
     options: &mut FluxOptions,
     force_redraw: &mut bool,
     overlay_dismiss: &mut bool,
+    view_format_cache: &mut ViewFormatCache,
+    tick_rate: &mut TickRateTracker,
+    iface: &str,
+    capture_threads: u32,
+    fanout_group: Option<u32>,
+    hint_engine: &HintEngine,
+    start: Instant,
+    frames_since_draw: u64,
 ) -> Result<bool, TuiError> {
     while event::poll(Duration::ZERO)? {
         if handle_one_event(
@@ -451,6 +496,14 @@ fn drain_events(
             options,
             force_redraw,
             overlay_dismiss,
+            view_format_cache,
+            tick_rate,
+            iface,
+            capture_threads,
+            fanout_group,
+            hint_engine,
+            start,
+            frames_since_draw,
         )? {
             return Ok(true);
         }
@@ -458,6 +511,7 @@ fn drain_events(
     Ok(false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_one_event(
     modal: &mut Modal,
     view: &mut ViewId,
@@ -466,6 +520,14 @@ fn handle_one_event(
     options: &mut FluxOptions,
     force_redraw: &mut bool,
     overlay_dismiss: &mut bool,
+    view_format_cache: &mut ViewFormatCache,
+    tick_rate: &mut TickRateTracker,
+    iface: &str,
+    capture_threads: u32,
+    fanout_group: Option<u32>,
+    hint_engine: &HintEngine,
+    start: Instant,
+    frames_since_draw: u64,
 ) -> Result<bool, TuiError> {
     match event::read()? {
         Event::Resize(_, _) => {
@@ -474,7 +536,69 @@ fn handle_one_event(
         }
         Event::Key(key) => {
             let had_overlay = modal.is_open();
-            let outcome = handle_key(modal, view, agg, pipeline, options, key.code, key.modifiers);
+            let view_before = view.clone();
+            let hints = hint_engine.evaluate(
+                &[ListenerMeasurements {
+                    iface: iface.to_string(),
+                    rate_pps: frames_since_draw as f64,
+                    drops: agg.counters.capture_drops,
+                    capture_threads,
+                    capture_busy_pct: 0,
+                    capture_queue: 0,
+                }],
+                &pipeline.parse_measurements(),
+                0,
+                None,
+            );
+            let hint_lines = HintEngine::format_hints(&hints);
+            let status = StatusBar {
+                input: WatchInput::Live {
+                    interfaces: vec![iface.to_string()],
+                },
+                window: options.window.clone(),
+                effective_window_secs: effective_window_secs(&agg.window),
+                filter: agg.filter.header.clone(),
+                match_stats: agg.match_stats,
+                counted_in_window: agg.total_in_window,
+                counters: StatusLine {
+                    packets: agg.counters.packets,
+                    drops: agg.counters.capture_drops,
+                    parse_busy_pct: pipeline.parse_busy_percent(),
+                    queue_depth: pipeline.queue_depth(),
+                    listener_frames: agg.counters.listener_packets,
+                    recv_frames_last_tick: Some(frames_since_draw),
+                },
+                flow: pipeline.flow_counters(),
+                pairing_enabled: options.pairing,
+                elapsed_secs: Some(start.elapsed().as_secs_f32()),
+                overload: None,
+                listener_stats: Vec::new(),
+                hints: Vec::new(),
+                enrichment_misses: agg.window_totals.enrichment_misses,
+            };
+            let scroll_ctx = LiveTuiScrollContext {
+                iface,
+                capture_threads,
+                fanout_group,
+                hint_lines: &hint_lines,
+                status: &status,
+            };
+            let outcome = handle_key(
+                modal,
+                view,
+                agg,
+                pipeline,
+                options,
+                key.code,
+                key.modifiers,
+                Some(&scroll_ctx),
+            );
+            if *view != view_before {
+                view_format_cache.invalidate_all();
+                tick_rate.prev.clear();
+                tick_rate.view = view.clone();
+                *force_redraw = true;
+            }
             if outcome.quit {
                 return Ok(true);
             }
@@ -506,7 +630,7 @@ fn maybe_redraw(
     options: &FluxOptions,
     hint_engine: &HintEngine,
     view: &ViewId,
-    modal: &Modal,
+    modal: &mut Modal,
     start: Instant,
     refresh: Duration,
     frames_since_draw: &mut u64,
@@ -580,7 +704,7 @@ fn draw_live_frame(
     options: &FluxOptions,
     hint_engine: &HintEngine,
     view: &ViewId,
-    modal: &Modal,
+    modal: &mut Modal,
     start: Instant,
     refresh: Duration,
     frames_since_draw: &mut u64,

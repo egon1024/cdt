@@ -46,7 +46,7 @@ impl Default for FlowConfig {
             tcp_max_buffer: 64 * 1024,
             tcp_idle_timeout: Duration::from_secs(120),
             tcp_max_faults: 3,
-            pairing: true,
+            pairing: false,
             pair_timeout: Duration::from_secs(5),
             pair_max: 10_000,
             dns_ports: PortSet::dns_default(),

@@ -113,6 +113,7 @@ fn latency_view_on_basic_fixture() {
             pcap.to_str().unwrap(),
             "+views=latency-dst",
             "+qr=both",
+            "+pairing=on",
         ])
         .output()
         .unwrap();
@@ -135,6 +136,7 @@ fn unanswered_preset_lists_queries() {
             "+preset=unanswered",
             "+views=dst",
             "+pair-timeout=1s",
+            "+pairing=on",
         ])
         .output()
         .unwrap();
@@ -155,6 +157,7 @@ fn pair_max_eviction_visible() {
             pcap.to_str().unwrap(),
             "+pair-max=5",
             "+views=dst",
+            "+pairing=on",
         ])
         .output()
         .unwrap();

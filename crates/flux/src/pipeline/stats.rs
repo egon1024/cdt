@@ -256,8 +256,7 @@ impl StatusBar {
 }
 
 /// Single-line key hints for the live TUI footer (static; avoids flicker on refresh).
-pub const TUI_FOOTER_HINTS: &str =
-    "Tab views · v picker · U unknown · R rate · S sort · h/? help · q quit";
+pub const TUI_FOOTER_HINTS: &str = "v view · h/? help · q quit";
 
 fn format_window(window: &WindowMode, effective_secs: Option<u64>) -> String {
     match window {

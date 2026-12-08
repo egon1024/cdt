@@ -40,7 +40,10 @@ fn unanswered_queries_are_not_counted_twice() {
 fn latency_view_reports_unanswered_queries() {
     let dir = tempdir().unwrap();
     common::regenerate_fixtures(dir.path());
-    let out = replay(&dir.path().join("unanswered.pcap"), &["+views=latency-dst"]);
+    let out = replay(
+        &dir.path().join("unanswered.pcap"),
+        &["+views=latency-dst", "+pairing=on"],
+    );
     assert_eq!(row(&out, "192.0.2.53").last().unwrap(), "20", "{out}");
 }
 
@@ -50,7 +53,7 @@ fn unanswered_preset_counts_each_timed_out_query_once() {
     common::regenerate_fixtures(dir.path());
     let out = replay(
         &dir.path().join("unanswered.pcap"),
-        &["+preset=unanswered", "+views=dst"],
+        &["+preset=unanswered", "+views=dst", "+pairing=on"],
     );
     assert_eq!(row(&out, "192.0.2.53")[1], "20", "{out}");
     assert!(out.contains("20 of 20"), "{out}");

@@ -226,7 +226,7 @@ impl ViewId {
             }
         }
         if options.pairing {
-            out.push(TuiViewPickerLine::Section("Latency (pairing on)"));
+            out.push(TuiViewPickerLine::Section("Latency"));
             out.extend([
                 TuiViewPickerLine::View(Self::LatencyDst),
                 TuiViewPickerLine::View(Self::LatencySrc),
@@ -350,7 +350,7 @@ impl Default for FluxOptions {
             tcp_max_buffer: 64 * 1024,
             tcp_idle_timeout: Duration::from_secs(120),
             tcp_max_faults: 3,
-            pairing: true,
+            pairing: false,
             pair_timeout: Duration::from_secs(5),
             pair_max: 10_000,
             dedup: false,
