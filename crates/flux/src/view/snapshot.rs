@@ -801,12 +801,8 @@ mod tests {
     #[test]
     fn build_counts_tracks_responses_without_ede() {
         let filter = build_compiled(Predicate::True, "", QrSelection::Response);
-        let (counts, stats) = build_counts_filtered(
-            &[sample_response()],
-            &[],
-            &filter,
-            &EvalContext::default(),
-        );
+        let (counts, stats) =
+            build_counts_filtered(&[sample_response()], &[], &filter, &EvalContext::default());
         assert_eq!(stats.matched, 1);
         assert_eq!(counts.responses_total, 1);
         assert_eq!(counts.responses_with_ede, 0);
