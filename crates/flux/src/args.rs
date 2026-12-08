@@ -3,13 +3,13 @@ use clap::{Parser, Subcommand};
 #[cfg(target_os = "linux")]
 const FLUX_LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    " (cdt-flux-v1 through phase 6 enrichment; linux live capture)"
+    " (cdt-flux-v1 through phase 7 multi-listener live capture)"
 );
 
 #[cfg(not(target_os = "linux"))]
 const FLUX_LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    " (cdt-flux-v1 through phase 6 enrichment; replay-only on this OS)"
+    " (cdt-flux-v1 through phase 7; replay-only on this OS)"
 );
 
 #[derive(Debug, Parser)]
