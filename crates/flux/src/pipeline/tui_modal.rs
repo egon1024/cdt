@@ -671,7 +671,9 @@ fn handle_main_keys(
             };
         }
         KeyCode::Char('U') => {
-            options.enrich_show_unknown = !options.enrich_show_unknown;
+            let on = !options.enrich_show_unknown;
+            options.enrich_show_unknown = on;
+            options.ede_show_no_ede = on;
         }
         KeyCode::Tab => {
             cycle_tui_view(view, agg, options, true);
@@ -836,7 +838,7 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
         "Views (main table)".into(),
         "  v             view picker — enrichment, latency, iface, qname levels".into(),
         "  Tab / S-Tab   cycle views (picker list; skips section headers)".into(),
-        "  U             toggle enrichment (unknown) rows in ASN/geo tables".into(),
+        "  U             missing-dimension rows: enrichment (unknown), EDE (no EDE)".into(),
         "  s d t r o     sources, destinations, qtype, rcode, opcode (shortcuts)".into(),
         "  1–9           qname grouping at label level N (shortcut)".into(),
         "  l             set qname level (1–9) via prompt".into(),

@@ -70,6 +70,7 @@ struct ViewFormatKey {
     view_sort: ViewSort,
     tick_frame: u64,
     enrich_show_unknown: bool,
+    ede_show_no_ede: bool,
 }
 
 /// Per-view counts from the previous TUI refresh (tick QPS).
@@ -778,6 +779,7 @@ fn draw_live_frame(
         view_sort: options.view_sort,
         tick_frame: tick_rate.frame,
         enrich_show_unknown: options.enrich_show_unknown,
+        ede_show_no_ede: options.ede_show_no_ede,
     };
     let display = TableDisplay {
         rate_mode: options.rate_mode,

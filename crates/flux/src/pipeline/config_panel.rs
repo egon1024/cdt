@@ -142,7 +142,7 @@ pub fn format_config_lines(
     out.push("== Enrichment databases ==".into());
     out.push(path_line("asn-db", &options.asn_db));
     out.push(path_line("geo-db", &options.geo_db));
-    if options.enrich_miss_default.is_some() || options.enrich_show_unknown {
+    if options.enrich_miss_default.is_some() {
         out.push(format!(
             "  enrich-miss-default {}",
             options
@@ -150,14 +150,18 @@ pub fn format_config_lines(
                 .as_deref()
                 .unwrap_or("(not set)")
         ));
-        out.push(format!(
-            "  enrich-show-unknown {}",
-            on_off(options.enrich_show_unknown)
-        ));
     }
 
     out.push(String::new());
     out.push("== Display ==".into());
+    out.push(format!(
+        "  enrich-show-unknown {} (TUI U toggles with ede-show-no-ede)",
+        on_off(options.enrich_show_unknown)
+    ));
+    out.push(format!(
+        "  ede-show-no-ede {}",
+        on_off(options.ede_show_no_ede)
+    ));
     out.push(format!("  tui refresh {} Hz", options.tui_hz));
     out.push(format!("  batch table limit {}", options.batch_limit));
     out.push(format!("  key cap {}", options.key_cap));

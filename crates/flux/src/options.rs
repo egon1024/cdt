@@ -842,6 +842,19 @@ fn parse_plus_option(
                 }
             };
         }
+        "ede-show-no-ede" => {
+            let v = require_value(key, value)?;
+            opts.ede_show_no_ede = match v {
+                "on" | "true" | "1" => true,
+                "off" | "false" | "0" => false,
+                _ => {
+                    return Err(OptionsError::InvalidValue {
+                        name: "ede-show-no-ede".into(),
+                        detail: v.into(),
+                    });
+                }
+            };
+        }
         "enrich-cache" => {
             let v = require_value(key, value)?;
             opts.enrich_cache = match v {

@@ -744,3 +744,25 @@ mod hex {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::options::ViewId;
+
+    #[test]
+    fn ede_view_no_ede_row_when_enabled() {
+        let c = ViewCounts {
+            responses_total: 10,
+            responses_with_ede: 3,
+            ..ViewCounts::default()
+        };
+        let off = rows_for_view(&c, &ViewId::Ede, false, false);
+        assert!(off.iter().all(|(k, _)| k != "no EDE"));
+        let on = rows_for_view(&c, &ViewId::Ede, true, false);
+        assert_eq!(
+            on.iter().find(|(k, _)| k == "no EDE").map(|(_, n)| *n),
+            Some(7)
+        );
+    }
+}

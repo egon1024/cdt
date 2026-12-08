@@ -1,6 +1,6 @@
 use crate::options::ViewId;
 
-/// Label for MMDB miss rows when `+enrich-show-unknown` is on (TUI **`U`**).
+/// Label for MMDB miss rows when `+enrich-show-unknown` is on (TUI **`U`**, with `+ede-show-no-ede`).
 pub const ENRICH_UNKNOWN_LABEL: &str = "(unknown)";
 
 /// Which enrichment dimensions are active for this session (views or filters).
