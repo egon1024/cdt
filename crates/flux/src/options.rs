@@ -173,11 +173,13 @@ impl ViewId {
 
     /// Views that count DNS responses (EDE, latency, …) when `+qr` is not set.
     pub fn uses_response_population(&self) -> bool {
+        self.is_latency_view() || matches!(self, Self::Ede | Self::SrcXEde)
+    }
+
+    pub fn is_latency_view(&self) -> bool {
         matches!(
             self,
-            Self::Ede
-                | Self::SrcXEde
-                | Self::LatencyDst
+            Self::LatencyDst
                 | Self::LatencySrc
                 | Self::LatencyQtype
                 | Self::LatencyClientAsn

@@ -300,12 +300,12 @@ fn handle_qname_input(
     }
 }
 
-fn apply_live_view_context(
+fn apply_live_enrich_needs(
     agg: &mut Aggregator,
     options: &crate::options::FluxOptions,
     view: &ViewId,
 ) {
-    let _ = options.sync_live_view_filter(&crate::filter::NoopResolver, agg, view);
+    agg.eval_ctx.enrich_needs = options.enrichment_requirements_for(Some(view));
 }
 
 fn cycle_tui_view(
@@ -326,7 +326,7 @@ fn cycle_tui_view(
         (idx + catalog.len() - 1) % catalog.len()
     };
     *view = catalog[next].clone();
-    apply_live_view_context(agg, options, view);
+    apply_live_enrich_needs(agg, options, view);
 }
 
 fn picker_focus_step(lines: &[TuiViewPickerLine], cursor: usize, down: bool) -> usize {
@@ -439,7 +439,7 @@ fn handle_view_picker(
     if code == KeyCode::Enter {
         if let TuiViewPickerLine::View(v) = &lines[*cursor] {
             *view = v.clone();
-            apply_live_view_context(agg, options, view);
+            apply_live_enrich_needs(agg, options, view);
             modal.dismiss();
         }
         return KeyResult {
@@ -449,7 +449,7 @@ fn handle_view_picker(
     }
     if let Some(v) = view_action(code) {
         *view = v;
-        apply_live_view_context(agg, options, view);
+        apply_live_enrich_needs(agg, options, view);
         modal.dismiss();
         return KeyResult {
             quit: false,
@@ -684,7 +684,7 @@ fn handle_main_keys(
         other => {
             if let Some(v) = view_action(other) {
                 *view = v;
-                apply_live_view_context(agg, options, view);
+                apply_live_enrich_needs(agg, options, view);
             }
         }
     }
@@ -839,7 +839,6 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
         "  v             view picker — enrichment, latency, iface, qname levels".into(),
         "  Tab / S-Tab   cycle views (picker list; skips section headers)".into(),
         "  U             missing-dimension rows: enrichment (unknown), EDE (no EDE)".into(),
-        "  EDE / latency views count responses when +qr is not set (live TUI auto)".into(),
         "  s d t r o     sources, destinations, qtype, rcode, opcode (shortcuts)".into(),
         "  1–9           qname grouping at label level N (shortcut)".into(),
         "  l             set qname level (1–9) via prompt".into(),

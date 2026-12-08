@@ -24,7 +24,10 @@ use crate::enrich::EnrichHub;
 use crate::filter::NoopResolver;
 use crate::options::{FluxOptions, RateMode, ViewId, ViewSort};
 use crate::scale::hints::{HintEngine, ListenerMeasurements};
-use crate::view::{TableDisplay, format_batch_tables, rows_for_view};
+use crate::view::{
+    TableDisplay, format_batch_tables, format_live_view_notice, live_view_population_notice,
+    rows_for_view,
+};
 use crate::window::Aggregator;
 
 use super::live_ingest::LivePipeline;
@@ -206,7 +209,7 @@ pub fn run_live(
         .first()
         .cloned()
         .unwrap_or(ViewId::Sources);
-    options.sync_live_view_filter(&NoopResolver, &mut agg, &view)?;
+    agg.eval_ctx.enrich_needs = options.enrichment_requirements_for(Some(&view));
     let mut modal = if auto_open_notices {
         Modal::Notices { scroll: 0 }
     } else {
@@ -537,7 +540,6 @@ fn handle_one_event(
         Event::Key(key) => {
             let had_overlay = modal.is_open();
             let view_before = view.clone();
-            let filter_gen_before = agg.filter_generation;
             let hints = hint_engine.evaluate(
                 &[ListenerMeasurements {
                     iface: iface.to_string(),
@@ -594,7 +596,7 @@ fn handle_one_event(
                 key.modifiers,
                 Some(&scroll_ctx),
             );
-            if *view != view_before || agg.filter_generation != filter_gen_before {
+            if *view != view_before {
                 view_format_cache.invalidate_all();
                 tick_rate.prev.clear();
                 tick_rate.view = view.clone();
@@ -643,7 +645,11 @@ fn maybe_redraw(
     if !force_redraw {
         return Ok(false);
     }
-    if overlay_dismiss && !modal.is_open() && cache.is_valid() {
+    if overlay_dismiss
+        && !modal.is_open()
+        && cache.is_valid()
+        && live_view_population_notice(view, agg.filter.header.qr, options.pairing).is_none()
+    {
         draw_cached_main_frame(term, cache, pipeline)?;
     } else {
         draw_live_frame(
@@ -792,19 +798,25 @@ fn draw_live_frame(
         tick_interval_secs: refresh.as_secs_f64(),
         replay_wall_secs: None,
     };
-    let main_text = view_format_cache.format(format_key, || {
-        format_batch_tables(
-            &agg.window_totals,
-            std::slice::from_ref(view),
-            options.batch_limit,
-            total,
-            options.key_cap,
-            options.ede_show_no_ede,
-            options.enrich_show_unknown,
-            Some(table_width),
-            &display,
-        )
-    });
+    let main_text = if let Some(notice) =
+        live_view_population_notice(view, agg.filter.header.qr, options.pairing)
+    {
+        format_live_view_notice(view, &notice, total, &display)
+    } else {
+        view_format_cache.format(format_key, || {
+            format_batch_tables(
+                &agg.window_totals,
+                std::slice::from_ref(view),
+                options.batch_limit,
+                total,
+                options.key_cap,
+                options.ede_show_no_ede,
+                options.enrich_show_unknown,
+                Some(table_width),
+                &display,
+            )
+        })
+    };
     cache.title.clone_from(&title);
     cache.main_text.clone_from(&main_text);
 

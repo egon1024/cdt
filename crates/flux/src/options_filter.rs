@@ -15,16 +15,7 @@ use super::{FluxOptions, OptionsError, ViewId};
 impl FluxOptions {
     pub fn compile_filter(
         &self,
-        resolver: &dyn EndpointResolver,
-    ) -> Result<CompiledFilter, OptionsError> {
-        self.compile_filter_for_view(resolver, None)
-    }
-
-    /// Like [`compile_filter`], but the live TUI passes the **current** view for `+qr` auto-selection.
-    pub fn compile_filter_for_view(
-        &self,
         _resolver: &dyn EndpointResolver,
-        live_view: Option<&ViewId>,
     ) -> Result<CompiledFilter, OptionsError> {
         let mut parts =
             parse_filter_flags(&self.filter_tokens).map_err(|e| OptionsError::InvalidValue {
@@ -75,8 +66,8 @@ impl FluxOptions {
             Predicate::All(parts)
         };
 
-        let auto_response = self.qr.is_none()
-            && (predicate_requires_response(&root) || self.auto_response_view(live_view));
+        let auto_response =
+            self.qr.is_none() && (predicate_requires_response(&root) || self.auto_response_view());
         let qr = effective_qr(self.qr, auto_response);
 
         let label = if let Some(p) = &self.preset {
@@ -103,25 +94,6 @@ impl FluxOptions {
         };
 
         Ok(build_compiled(root, label, qr))
-    }
-
-    /// Live TUI: sync enrichment needs and, when `+qr` is unset, flip query/response counting for the active view.
-    pub fn sync_live_view_filter(
-        &self,
-        resolver: &dyn EndpointResolver,
-        agg: &mut crate::window::Aggregator,
-        view: &ViewId,
-    ) -> Result<(), OptionsError> {
-        agg.eval_ctx.enrich_needs = self.enrichment_requirements_for(Some(view));
-        if self.qr.is_some() {
-            return Ok(());
-        }
-        let filter = self.compile_filter_for_view(resolver, Some(view))?;
-        if filter.header.qr != agg.filter.header.qr {
-            let ctx = agg.eval_ctx.clone();
-            agg.set_filter(filter, ctx);
-        }
-        Ok(())
     }
 
     pub fn build_eval_context(
@@ -215,10 +187,7 @@ impl FluxOptions {
         embedded_iana_tlds()
     }
 
-    fn auto_response_view(&self, live_view: Option<&ViewId>) -> bool {
-        if let Some(v) = live_view {
-            return v.uses_response_population();
-        }
+    fn auto_response_view(&self) -> bool {
         self.batch_views
             .iter()
             .any(ViewId::uses_response_population)
@@ -243,29 +212,5 @@ impl EnrichmentNeeds {
             "server-city" => self.server_city = true,
             _ => {}
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::filter::{NoopResolver, QrSelection};
-
-    #[test]
-    fn live_ede_view_selects_response_qr() {
-        let opts = FluxOptions::default();
-        let f = opts
-            .compile_filter_for_view(&NoopResolver, Some(&ViewId::Ede))
-            .unwrap();
-        assert_eq!(f.header.qr, QrSelection::Response);
-    }
-
-    #[test]
-    fn live_sources_view_selects_query_qr() {
-        let opts = FluxOptions::default();
-        let f = opts
-            .compile_filter_for_view(&NoopResolver, Some(&ViewId::Sources))
-            .unwrap();
-        assert_eq!(f.header.qr, QrSelection::Query);
     }
 }

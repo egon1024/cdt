@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::filter::QrSelection;
 use crate::flow::LatencyKeyStats;
 use crate::options::{RateMode, ViewId, ViewSort, WindowMode};
 use crate::view::rate::{
@@ -71,7 +72,7 @@ pub fn format_batch_tables(
     for view in views {
         let title = view_title(view);
         out.push_str(&render_table_header(&title, total, display));
-        if is_latency_view(view) {
+        if view.is_latency_view() {
             out.push_str(&format_latency_table(counts, view, limit, terminal_width));
         } else {
             let mut rows = rows_for_view(counts, view, show_no_ede, show_enrich_unknown);
@@ -226,15 +227,56 @@ fn view_title(view: &ViewId) -> String {
     }
 }
 
-fn is_latency_view(view: &ViewId) -> bool {
-    matches!(
-        view,
-        ViewId::LatencyDst
-            | ViewId::LatencySrc
-            | ViewId::LatencyQtype
-            | ViewId::LatencyClientAsn
-            | ViewId::LatencyServerAsn
-    )
+/// Live TUI: when the active view needs responses (or pairing) that the session filter excludes.
+pub fn live_view_population_notice(
+    view: &ViewId,
+    qr: QrSelection,
+    pairing_enabled: bool,
+) -> Option<String> {
+    if view.is_latency_view() && !pairing_enabled {
+        return Some(
+            "Latency views need query/response pairing.\n\n\
+             Pairing is off. Restart with +pairing=on.\n\
+             Press c for session config.\n"
+                .into(),
+        );
+    }
+    if !view.uses_response_population() {
+        return None;
+    }
+
+    if qr == QrSelection::Query {
+        let lead = if matches!(view, ViewId::Ede | ViewId::SrcXEde) {
+            "EDE codes are carried on DNS responses"
+        } else {
+            "This view counts DNS responses"
+        };
+        return Some(format!(
+            "{lead}, but views are counting queries only (qr=query).\n\n\
+             Restart flux watch with +qr=response or +qr=both to include responses.\n\
+             When +qr is omitted, flux defaults to queries only.\n\
+             Press c to confirm qr; U adds a \"no EDE\" row once responses are in the window.\n"
+        ));
+    }
+    None
+}
+
+pub fn format_live_view_notice(
+    view: &ViewId,
+    body: &str,
+    total: u64,
+    display: &TableDisplay,
+) -> String {
+    let title = view_title(view);
+    let mut out = render_table_header(&title, total, display);
+    out.push_str("  ---\n");
+    for line in body.lines() {
+        out.push_str("  ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str("  ---\n");
+    out
 }
 
 fn format_latency_table(
@@ -316,6 +358,24 @@ mod tests {
         };
         c.latency_dst.insert("192.0.2.99".into(), silent);
         c
+    }
+
+    #[test]
+    fn population_notice_for_ede_under_query_qr() {
+        use crate::filter::QrSelection;
+
+        assert!(live_view_population_notice(&ViewId::Ede, QrSelection::Query, false).is_some());
+        assert!(live_view_population_notice(&ViewId::Ede, QrSelection::Response, false).is_none());
+    }
+
+    #[test]
+    fn population_notice_for_latency_when_pairing_off() {
+        use crate::filter::QrSelection;
+
+        assert!(
+            live_view_population_notice(&ViewId::LatencyDst, QrSelection::Response, false)
+                .is_some()
+        );
     }
 
     #[test]
