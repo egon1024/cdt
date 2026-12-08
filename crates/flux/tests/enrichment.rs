@@ -93,6 +93,40 @@ fn sample_record(initiator_octets: [u8; 4], responder_octets: [u8; 4]) -> Observ
 }
 
 #[test]
+fn reload_notice_deduped_when_asn_and_geo_share_path() {
+    use flux::enrich::EnrichHub;
+    use std::time::Duration;
+
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("shared.mmdb");
+    let ip = Ipv4Addr::new(203, 0, 113, 9);
+    write_test_asn_mmdb(&path, ip, 64_500, "shared");
+    let hub = EnrichHub::build(
+        Some(path.clone()),
+        Some(path.clone()),
+        Vec::new(),
+        Vec::new(),
+        false,
+        None,
+        None,
+    )
+    .expect("hub");
+    let _ = hub.resolve_asn_label(&ip.octets());
+    // Warm geo slot (same path) so both readers reload on replace.
+    let _ = hub.poll_reload_notices();
+    std::thread::sleep(Duration::from_secs(1));
+    write_test_asn_mmdb(&path, ip, 64_501, "shared-v2");
+    let msgs = hub.poll_reload_notices();
+    assert_eq!(msgs.len(), 1, "msgs: {msgs:?}");
+    assert!(
+        msgs[0].contains("asn+geo"),
+        "expected combined slots in {:?}",
+        msgs[0]
+    );
+    hub.shutdown();
+}
+
+#[test]
 fn mmdb_reload_emits_notice_after_file_replace() {
     use flux::enrich::EnrichHub;
     use flux::pipeline::SessionNotices;

@@ -138,6 +138,75 @@ pub enum ViewId {
     Group(String),
 }
 
+impl ViewId {
+    /// Short label for the live TUI view picker and Tab cycle.
+    pub fn tui_label(&self) -> String {
+        match self {
+            Self::Sources => "Sources".into(),
+            Self::Destinations => "Destinations".into(),
+            Self::Qtype => "Qtype".into(),
+            Self::Rcode => "Rcode".into(),
+            Self::Opcode => "Opcode".into(),
+            Self::QnameLevel(n) => format!("QName level {n}"),
+            Self::SrcXQname(n) => format!("Source × qname level {n}"),
+            Self::Ede => "EDE codes".into(),
+            Self::SrcXEde => "Source × EDE".into(),
+            Self::Interface => "Interfaces".into(),
+            Self::Vlan => "VLAN".into(),
+            Self::Transport => "Transport".into(),
+            Self::LatencyDst => "Latency by destination".into(),
+            Self::LatencySrc => "Latency by source".into(),
+            Self::LatencyQtype => "Latency by qtype".into(),
+            Self::LatencyClientAsn => "Latency by client ASN".into(),
+            Self::LatencyServerAsn => "Latency by server ASN".into(),
+            Self::ClientAsn => "Client ASN".into(),
+            Self::ServerAsn => "Server ASN".into(),
+            Self::ClientCountry => "Client country".into(),
+            Self::ServerCountry => "Server country".into(),
+            Self::ClientCity => "Client city".into(),
+            Self::ServerCity => "Server city".into(),
+            Self::Group(name) => format!("Client group ({name})"),
+        }
+    }
+
+    /// Views offered in the TUI picker (`v`) and Tab / Shift-Tab cycle.
+    pub fn tui_catalog(options: &FluxOptions) -> Vec<Self> {
+        let mut out = vec![
+            Self::Sources,
+            Self::Destinations,
+            Self::Qtype,
+            Self::Rcode,
+            Self::Opcode,
+            Self::Interface,
+            Self::Vlan,
+            Self::Transport,
+            Self::Ede,
+            Self::ClientAsn,
+            Self::ServerAsn,
+            Self::ClientCountry,
+            Self::ServerCountry,
+            Self::ClientCity,
+            Self::ServerCity,
+            Self::LatencyDst,
+            Self::LatencySrc,
+            Self::LatencyQtype,
+            Self::LatencyClientAsn,
+            Self::LatencyServerAsn,
+        ];
+        for level in 1..=9u8 {
+            out.push(Self::QnameLevel(level));
+        }
+        let mut groups: Vec<_> = options
+            .cidr_maps
+            .iter()
+            .map(|(name, _)| Self::Group(name.clone()))
+            .collect();
+        groups.sort_by_key(|a| a.tui_label());
+        out.extend(groups);
+        out
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum EventsMode {
     Off,

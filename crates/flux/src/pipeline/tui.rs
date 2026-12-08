@@ -166,6 +166,7 @@ pub fn run_live(
     let enrich_hub = options.build_enrich_hub()?;
     let enrichment_notices = options.enrichment_notices(enrich_hub.as_ref());
     enrichment_notices.emit_stderr();
+    let auto_open_notices = !session_notices.is_empty();
     for line in enrichment_notices.lines() {
         session_notices.push_line(line);
     }
@@ -180,7 +181,6 @@ pub fn run_live(
     let mut pipeline = LivePipeline::new(&options, session_notices, &listeners);
     let hint_engine = HintEngine::new();
     let refresh = Duration::from_secs_f64(1.0 / options.tui_hz.max(1) as f64);
-    let has_notices = !pipeline.session_notices.is_empty();
 
     let mut stdout = io::stdout();
     enable_raw_mode()?;
@@ -195,8 +195,12 @@ pub fn run_live(
     stdout.execute(EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
     let mut term = Terminal::new(backend)?;
-    let mut view = ViewId::Sources;
-    let mut modal = if has_notices {
+    let mut view = options
+        .batch_views
+        .first()
+        .cloned()
+        .unwrap_or(ViewId::Sources);
+    let mut modal = if auto_open_notices {
         Modal::Notices { scroll: 0 }
     } else {
         Modal::None

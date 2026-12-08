@@ -20,6 +20,7 @@ pub enum Modal {
     },
     ViewPicker {
         scroll: u16,
+        cursor: usize,
     },
     PanelPicker {
         scroll: u16,
@@ -61,7 +62,7 @@ impl Modal {
     fn scroll_up(&mut self) {
         match self {
             Modal::Help { scroll }
-            | Modal::ViewPicker { scroll }
+            | Modal::ViewPicker { scroll, .. }
             | Modal::PanelPicker { scroll }
             | Modal::Pipeline { scroll }
             | Modal::Workers { scroll }
@@ -77,7 +78,7 @@ impl Modal {
     fn scroll_down(&mut self, max: u16) {
         match self {
             Modal::Help { scroll }
-            | Modal::ViewPicker { scroll }
+            | Modal::ViewPicker { scroll, .. }
             | Modal::PanelPicker { scroll }
             | Modal::Pipeline { scroll }
             | Modal::Workers { scroll }
@@ -154,13 +155,13 @@ pub fn handle_key(
         };
     }
 
-    if let Some(result) = try_modal_launcher(modal, pipeline, code) {
+    if let Some(result) = try_modal_launcher(modal, pipeline, view, options, code) {
         return result;
     }
 
     match modal.clone() {
         Modal::QnameLevelInput { buf } => handle_qname_input(modal, view, code, buf),
-        Modal::ViewPicker { .. } => handle_view_picker(modal, view, code),
+        Modal::ViewPicker { .. } => handle_view_picker(modal, view, options, code),
         Modal::PanelPicker { .. } => handle_panel_picker(modal, pipeline, code),
         Modal::Workers { .. } => handle_workers_modal(modal, pipeline, options, code),
         Modal::Help { .. }
@@ -216,14 +217,18 @@ fn mark_notices_read_if_open(modal: &Modal, pipeline: &mut LivePipeline) {
 fn try_modal_launcher(
     modal: &mut Modal,
     pipeline: &LivePipeline,
+    view: &ViewId,
+    options: &crate::options::FluxOptions,
     code: KeyCode,
 ) -> Option<KeyResult> {
     if launcher_suppressed(modal, code) {
         return None;
     }
+    let catalog = ViewId::tui_catalog(options);
+    let cursor = catalog.iter().position(|v| v == view).unwrap_or(0);
     let next = match code {
         KeyCode::Char('p') => Some(Modal::PanelPicker { scroll: 0 }),
-        KeyCode::Char('v') => Some(Modal::ViewPicker { scroll: 0 }),
+        KeyCode::Char('v') => Some(Modal::ViewPicker { scroll: 0, cursor }),
         KeyCode::Char('w') => Some(Modal::Workers { scroll: 0 }),
         KeyCode::Char('l') => Some(Modal::QnameLevelInput { buf: String::new() }),
         KeyCode::Char('?') | KeyCode::Char('h') => Some(Modal::Help { scroll: 0 }),
@@ -275,6 +280,20 @@ fn handle_qname_input(
     }
 }
 
+fn cycle_tui_view(view: &mut ViewId, options: &crate::options::FluxOptions, forward: bool) {
+    let catalog = ViewId::tui_catalog(options);
+    if catalog.is_empty() {
+        return;
+    }
+    let idx = catalog.iter().position(|v| v == view).unwrap_or(0);
+    let next = if forward {
+        (idx + 1) % catalog.len()
+    } else {
+        (idx + catalog.len() - 1) % catalog.len()
+    };
+    *view = catalog[next].clone();
+}
+
 fn view_action(code: KeyCode) -> Option<ViewId> {
     match code {
         KeyCode::Char('s') => Some(ViewId::Sources),
@@ -315,20 +334,47 @@ fn panel_action(code: KeyCode) -> Option<PanelAction> {
     }
 }
 
-fn handle_scroll_keys(modal: &mut Modal, code: KeyCode, scroll_max: u16) -> bool {
+fn handle_view_picker(
+    modal: &mut Modal,
+    view: &mut ViewId,
+    options: &crate::options::FluxOptions,
+    code: KeyCode,
+) -> KeyResult {
+    let Modal::ViewPicker { scroll, cursor } = modal else {
+        return KeyResult {
+            quit: false,
+            force_redraw: false,
+        };
+    };
+    let catalog = ViewId::tui_catalog(options);
+    if catalog.is_empty() {
+        return KeyResult {
+            quit: false,
+            force_redraw: false,
+        };
+    }
+    let max = catalog.len() - 1;
     if matches!(code, KeyCode::Up | KeyCode::Char('k')) {
-        modal.scroll_up();
-        return true;
+        *cursor = cursor.saturating_sub(1);
+        *scroll = (*scroll).min(cursor.saturating_sub(2) as u16);
+        return KeyResult {
+            quit: false,
+            force_redraw: true,
+        };
     }
     if matches!(code, KeyCode::Down | KeyCode::Char('j')) {
-        modal.scroll_down(scroll_max);
-        return true;
+        *cursor = (*cursor + 1).min(max);
+        if *cursor as u16 > *scroll + 12 {
+            *scroll = (*cursor as u16).saturating_sub(2);
+        }
+        return KeyResult {
+            quit: false,
+            force_redraw: true,
+        };
     }
-    false
-}
-
-fn handle_view_picker(modal: &mut Modal, view: &mut ViewId, code: KeyCode) -> KeyResult {
-    if handle_scroll_keys(modal, code, 80) {
+    if code == KeyCode::Enter {
+        *view = catalog[*cursor].clone();
+        modal.dismiss();
         return KeyResult {
             quit: false,
             force_redraw: true,
@@ -478,6 +524,12 @@ fn handle_main_keys(
                 crate::options::ViewSort::Rate => crate::options::ViewSort::Count,
             };
         }
+        KeyCode::Tab => {
+            cycle_tui_view(view, options, true);
+        }
+        KeyCode::BackTab => {
+            cycle_tui_view(view, options, false);
+        }
         other => {
             if let Some(v) = view_action(other) {
                 *view = v;
@@ -509,7 +561,9 @@ pub fn render_modal(
     let (title, lines, scroll) = match modal {
         Modal::None => return,
         Modal::Help { scroll } => ("Help", help_lines(smart_qname, options), *scroll),
-        Modal::ViewPicker { scroll } => ("Views", view_picker_lines(), *scroll),
+        Modal::ViewPicker { scroll, cursor } => {
+            ("Views", view_picker_lines(options, *cursor), *scroll)
+        }
         Modal::PanelPicker { scroll } => (
             "Panels",
             panel_picker_lines(!pipeline.session_notices.is_empty()),
@@ -618,9 +672,10 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
     let smart = if smart_qname { "on" } else { "off" };
     let mut lines = vec![
         "Views (main table)".into(),
-        "  v             view picker (lists all view keys)".into(),
-        "  s d t r o     sources, destinations, qtype, rcode, opcode".into(),
-        "  1–9           qname grouping at label level N".into(),
+        "  v             view picker — enrichment, latency, iface, qname levels".into(),
+        "  Tab / S-Tab   cycle views (same list as picker)".into(),
+        "  s d t r o     sources, destinations, qtype, rcode, opcode (shortcuts)".into(),
+        "  1–9           qname grouping at label level N (shortcut)".into(),
         "  l             set qname level (1–9) via prompt".into(),
         "".into(),
         "Panels (modals)".into(),
@@ -631,8 +686,9 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
         "  !             warnings (topology, etc.)".into(),
         "  w             scaling — parse threads +/- (shortcut)".into(),
         "".into(),
-        "Startup".into(),
-        "  Topology warnings auto-open Notices; Esc marks read; footer counts".into(),
+        "Notices".into(),
+        "  !             session warnings (topology); enrichment DB lines stay in !".into(),
+        "  Topology duplicate capture auto-opens Notices once at startup".into(),
         "".into(),
         "Scaling".into(),
         "  + / -         parse threads (also in w modal)".into(),
@@ -678,17 +734,17 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
     lines
 }
 
-fn view_picker_lines() -> Vec<String> {
-    vec![
-        "Choose a view (key switches main table and closes picker):".into(),
+fn view_picker_lines(options: &crate::options::FluxOptions, cursor: usize) -> Vec<String> {
+    let mut lines = vec![
+        "↑/↓ or j/k to move · Enter to select · Esc to close".into(),
+        "Single-key s d t r o 1-9 still work when this picker is open".into(),
         "".into(),
-        "  s   Sources".into(),
-        "  d   Destinations".into(),
-        "  t   Qtypes".into(),
-        "  r   Rcodes".into(),
-        "  o   Opcodes".into(),
-        "  1-9 QName label level 1 … 9".into(),
-    ]
+    ];
+    for (i, id) in ViewId::tui_catalog(options).into_iter().enumerate() {
+        let mark = if i == cursor { '>' } else { ' ' };
+        lines.push(format!("{mark} {}", id.tui_label()));
+    }
+    lines
 }
 
 fn panel_picker_lines(has_notices: bool) -> Vec<String> {

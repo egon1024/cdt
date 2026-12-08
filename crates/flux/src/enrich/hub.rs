@@ -293,18 +293,36 @@ impl EnrichHub {
     }
 
     pub fn poll_reload_notices(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        if let Some(db) = &self.asn_db {
-            if let Ok(Some(msg)) = db.reload_if_changed() {
-                out.push(msg);
-            }
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+
+        let mut by_path: HashMap<PathBuf, (String, Vec<MmdbKind>)> = HashMap::new();
+        for (kind, slot) in [(MmdbKind::Asn, &self.asn_db), (MmdbKind::Geo, &self.geo_db)] {
+            let Some(db) = slot else {
+                continue;
+            };
+            let Ok(Some(msg)) = db.reload_if_changed() else {
+                continue;
+            };
+            let path = db.path().to_path_buf();
+            let entry = by_path.entry(path).or_insert((msg, Vec::new()));
+            entry.1.push(kind);
         }
-        if let Some(db) = &self.geo_db {
-            if let Ok(Some(msg)) = db.reload_if_changed() {
-                out.push(msg);
-            }
-        }
-        out
+        by_path
+            .into_iter()
+            .map(|(path, (msg, kinds))| {
+                if kinds.len() > 1 {
+                    let slots: Vec<_> = kinds.iter().map(|k| k.name()).collect();
+                    format!(
+                        "reloaded database ({}) from {}",
+                        slots.join("+"),
+                        path.display()
+                    )
+                } else {
+                    msg
+                }
+            })
+            .collect()
     }
 
     pub fn collect_startup_notices(&self) -> Vec<String> {
