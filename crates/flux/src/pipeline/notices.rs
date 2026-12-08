@@ -1,5 +1,8 @@
 //! Session-scoped operator notices (startup config, topology, etc.) for live TUI and stderr.
 
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+
 use crate::capture::{LinuxSysTopology, ListenerSpec, discover_topology, topology_duplicate_hints};
 
 /// Text shown at session start and in the **Notices** TUI modal (`!`, including Panels → **!**).
@@ -53,6 +56,30 @@ impl SessionNotices {
             format!("{total} total, {read} read, {unread} unread")
         };
         Some(format!("· ! notices: {body}"))
+    }
+
+    /// Live TUI bottom title: key hints plus notices; highlights `{n} unread` when `n > 0`.
+    pub fn tui_footer_line(&self, hints: &str) -> Line<'static> {
+        let mut spans = vec![Span::raw(hints.to_string())];
+        if self.is_empty() {
+            return Line::from(spans);
+        }
+        let total = self.len();
+        let unread = self.unread_count();
+        let read = self.read_count();
+        spans.push(Span::raw(" · ! notices: ".to_string()));
+        if unread == 0 {
+            spans.push(Span::raw(format!("{total} total, all read")));
+        } else {
+            spans.push(Span::raw(format!("{total} total, {read} read, ")));
+            spans.push(Span::styled(
+                format!("{unread} unread"),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        Line::from(spans)
     }
 
     pub fn mark_all_read(&mut self) {
@@ -128,5 +155,22 @@ mod tests {
         n.mark_all_read();
         assert_eq!(n.unread_count(), 0);
         assert!(n.tui_footer_suffix().unwrap().contains("all read"));
+    }
+
+    #[test]
+    fn footer_line_highlights_unread_count() {
+        use crate::pipeline::stats::TUI_FOOTER_HINTS;
+
+        let mut n = SessionNotices::new();
+        n.push_line("a");
+        let line = n.tui_footer_line(TUI_FOOTER_HINTS);
+        let bold_unread = line
+            .spans
+            .iter()
+            .any(|s| s.content.contains("unread") && s.style.add_modifier.contains(Modifier::BOLD));
+        assert!(bold_unread);
+        n.mark_all_read();
+        let read_line = n.tui_footer_line(TUI_FOOTER_HINTS);
+        assert_eq!(read_line.spans.len(), 2);
     }
 }

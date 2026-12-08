@@ -16,7 +16,6 @@ use crossterm::terminal::{
     supports_keyboard_enhancement,
 };
 use ratatui::prelude::*;
-use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Paragraph};
 use thiserror::Error;
 
@@ -675,16 +674,13 @@ fn draw_cached_main_frame(
 ) -> Result<(), TuiError> {
     let main_text = cache.main_text.clone();
     let title = cache.title.clone();
-    let footer = match pipeline.session_notices.tui_footer_suffix() {
-        Some(suffix) => format!("{TUI_FOOTER_HINTS} {suffix}"),
-        None => TUI_FOOTER_HINTS.to_string(),
-    };
+    let footer_line = pipeline.session_notices.tui_footer_line(TUI_FOOTER_HINTS);
     term.draw(|f| {
         f.render_widget(
             Paragraph::new(main_text).block(
                 Block::default()
                     .title(title)
-                    .title_bottom(Line::from(footer))
+                    .title_bottom(footer_line)
                     .borders(Borders::ALL),
             ),
             f.area(),
@@ -809,19 +805,15 @@ fn draw_live_frame(
     cache.title.clone_from(&title);
     cache.main_text.clone_from(&main_text);
 
-    let footer = match pipeline.session_notices.tui_footer_suffix() {
-        Some(suffix) => format!("{TUI_FOOTER_HINTS} {suffix}"),
-        None => TUI_FOOTER_HINTS.to_string(),
-    };
+    let footer_line = pipeline.session_notices.tui_footer_line(TUI_FOOTER_HINTS);
     let main_text_draw = main_text.clone();
     let title_draw = title.clone();
-    let footer_draw = footer.clone();
     term.draw(|f| {
         f.render_widget(
             Paragraph::new(main_text_draw).block(
                 Block::default()
                     .title(title_draw)
-                    .title_bottom(Line::from(footer_draw))
+                    .title_bottom(footer_line)
                     .borders(Borders::ALL),
             ),
             f.area(),
