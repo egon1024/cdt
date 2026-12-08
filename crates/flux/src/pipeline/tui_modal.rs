@@ -166,18 +166,21 @@ pub fn handle_key(
         };
     }
 
-    if matches!(code, KeyCode::Char('U'))
-        || (matches!(code, KeyCode::Char('u')) && modifiers.contains(KeyModifiers::SHIFT))
+    if (matches!(code, KeyCode::Char('U'))
+        || (matches!(code, KeyCode::Char('u')) && modifiers.contains(KeyModifiers::SHIFT)))
+        && matches!(modal, Modal::None)
     {
-        if matches!(modal, Modal::None) {
-            let on = !options.enrich_show_unknown;
-            options.enrich_show_unknown = on;
-            options.ede_show_no_ede = on;
-            return KeyResult {
-                quit: false,
-                force_redraw: true,
-            };
-        }
+        let on = !options.enrich_show_unknown;
+        options.enrich_show_unknown = on;
+        options.ede_show_no_ede = on;
+        let state = if on { "on" } else { "off" };
+        pipeline.session_notices.push_line(format!(
+            "missing-dimension rows {state} · (unknown) · no EDE"
+        ));
+        return KeyResult {
+            quit: false,
+            force_redraw: true,
+        };
     }
 
     if let Some(result) = try_modal_launcher(modal, pipeline, view, options, code, modifiers) {
