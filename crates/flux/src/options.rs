@@ -171,6 +171,20 @@ impl ViewId {
         }
     }
 
+    /// Views that count DNS responses (EDE, latency, …) when `+qr` is not set.
+    pub fn uses_response_population(&self) -> bool {
+        matches!(
+            self,
+            Self::Ede
+                | Self::SrcXEde
+                | Self::LatencyDst
+                | Self::LatencySrc
+                | Self::LatencyQtype
+                | Self::LatencyClientAsn
+                | Self::LatencyServerAsn
+        )
+    }
+
     /// Scrollable TUI view picker (`v`) and Tab cycle; enrichment rows follow active needs.
     pub fn tui_picker_lines(
         needs: &crate::enrich::EnrichmentNeeds,

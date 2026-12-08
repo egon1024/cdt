@@ -206,7 +206,7 @@ pub fn run_live(
         .first()
         .cloned()
         .unwrap_or(ViewId::Sources);
-    agg.eval_ctx.enrich_needs = options.enrichment_requirements_for(Some(&view));
+    options.sync_live_view_filter(&NoopResolver, &mut agg, &view)?;
     let mut modal = if auto_open_notices {
         Modal::Notices { scroll: 0 }
     } else {
@@ -537,6 +537,7 @@ fn handle_one_event(
         Event::Key(key) => {
             let had_overlay = modal.is_open();
             let view_before = view.clone();
+            let filter_gen_before = agg.filter_generation;
             let hints = hint_engine.evaluate(
                 &[ListenerMeasurements {
                     iface: iface.to_string(),
@@ -593,7 +594,7 @@ fn handle_one_event(
                 key.modifiers,
                 Some(&scroll_ctx),
             );
-            if *view != view_before {
+            if *view != view_before || agg.filter_generation != filter_gen_before {
                 view_format_cache.invalidate_all();
                 tick_rate.prev.clear();
                 tick_rate.view = view.clone();
