@@ -7,6 +7,7 @@ use super::stats::StatusBar;
 pub struct ReplayOutcome {
     pub body: String,
     pub status: StatusBar,
+    pub counts: crate::view::ViewCounts,
 }
 
 pub fn replay_file(path: &str, options: &FluxOptions) -> Result<String, PipelineError> {

@@ -12,7 +12,8 @@ mod tui;
 mod tui_modal;
 
 pub use notices::SessionNotices;
-pub use replay::replay_file;
+pub use replay::{ReplayOutcome, replay_file};
+pub use scaled_replay::replay_file_scaled;
 pub use stats::{StatusBar, StatusLine, WatchInput};
 
 use crate::options::{FluxOptions, WindowMode};

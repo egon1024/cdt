@@ -166,7 +166,21 @@ pub fn handle_key(
         };
     }
 
-    if let Some(result) = try_modal_launcher(modal, pipeline, view, options, code) {
+    if matches!(code, KeyCode::Char('U'))
+        || (matches!(code, KeyCode::Char('u')) && modifiers.contains(KeyModifiers::SHIFT))
+    {
+        if matches!(modal, Modal::None) {
+            let on = !options.enrich_show_unknown;
+            options.enrich_show_unknown = on;
+            options.ede_show_no_ede = on;
+            return KeyResult {
+                quit: false,
+                force_redraw: true,
+            };
+        }
+    }
+
+    if let Some(result) = try_modal_launcher(modal, pipeline, view, options, code, modifiers) {
         return result;
     }
 
@@ -236,6 +250,7 @@ fn try_modal_launcher(
     view: &ViewId,
     options: &crate::options::FluxOptions,
     code: KeyCode,
+    modifiers: KeyModifiers,
 ) -> Option<KeyResult> {
     if launcher_suppressed(modal, code) {
         return None;
@@ -252,7 +267,9 @@ fn try_modal_launcher(
         KeyCode::Char('w') => Some(Modal::Workers { scroll: 0 }),
         KeyCode::Char('l') => Some(Modal::QnameLevelInput { buf: String::new() }),
         KeyCode::Char('?') | KeyCode::Char('h') => Some(Modal::Help { scroll: 0 }),
-        KeyCode::Char('u') => Some(Modal::Stats { scroll: 0 }),
+        KeyCode::Char('u') if !modifiers.contains(KeyModifiers::SHIFT) => {
+            Some(Modal::Stats { scroll: 0 })
+        }
         KeyCode::Char('c') => Some(Modal::Config { scroll: 0 }),
         KeyCode::Char('!') if !pipeline.session_notices.is_empty() => {
             Some(Modal::Notices { scroll: 0 })
@@ -670,11 +687,6 @@ fn handle_main_keys(
                 crate::options::ViewSort::Rate => crate::options::ViewSort::Count,
             };
         }
-        KeyCode::Char('U') => {
-            let on = !options.enrich_show_unknown;
-            options.enrich_show_unknown = on;
-            options.ede_show_no_ede = on;
-        }
         KeyCode::Tab => {
             cycle_tui_view(view, agg, options, true);
         }
@@ -838,7 +850,7 @@ fn help_lines(smart_qname: bool, options: &crate::options::FluxOptions) -> Vec<S
         "Views (main table)".into(),
         "  v             view picker — enrichment, latency, iface, qname levels".into(),
         "  Tab / S-Tab   cycle views (picker list; skips section headers)".into(),
-        "  U             missing-dimension rows: enrichment (unknown), EDE (no EDE)".into(),
+        "  U (Shift+u)   missing-dimension rows: enrichment (unknown), EDE (no EDE)".into(),
         "  s d t r o     sources, destinations, qtype, rcode, opcode (shortcuts)".into(),
         "  1–9           qname grouping at label level N (shortcut)".into(),
         "  l             set qname level (1–9) via prompt".into(),

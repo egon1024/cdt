@@ -545,13 +545,14 @@ fn accumulate_record(
     if r.qr {
         c.responses_total += 1;
         let blob = r.ede_blob(arena);
+        let mut saw_ede_code = false;
         if !blob.is_empty() {
-            c.responses_with_ede += 1;
             let mut seen_codes = std::collections::HashSet::new();
             for (code, extra) in ede_entries(blob) {
                 if !seen_codes.insert(code) {
                     continue;
                 }
+                saw_ede_code = true;
                 let key = if split_ede_extra && !extra.is_empty() {
                     EdeKey::Extra(code, extra)
                 } else {
@@ -560,6 +561,9 @@ fn accumulate_record(
                 add_into(&mut c.ede, key, 1);
                 add_into(&mut c.src_x_ede, (src, code), 1);
             }
+        }
+        if saw_ede_code {
+            c.responses_with_ede += 1;
         }
     }
 }
@@ -748,7 +752,70 @@ mod hex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::options::ViewId;
+    use crate::filter::{Predicate, QrSelection, build_compiled};
+    use crate::options::{AddressFamily, ViewId};
+    use crate::parse::{DnsFlags, EdnsSummary, ObservationRecord, QnameHash, TransportProto};
+
+    fn sample_response() -> ObservationRecord {
+        ObservationRecord {
+            slice_sec: 1,
+            iface: "eth0".into(),
+            vlan: None,
+            family: AddressFamily::V4,
+            transport: TransportProto::Udp,
+            src_ip: [192, 0, 2, 53, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            src_len: 4,
+            dst_ip: [192, 0, 2, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            dst_len: 4,
+            src_port: 53,
+            dst_port: 12345,
+            wire_len: 100,
+            malformed: false,
+            id: 1,
+            qr: true,
+            opcode: 0,
+            rcode: 0,
+            flags: DnsFlags::default(),
+            qdcount: 1,
+            ancount: 1,
+            nscount: 0,
+            arcount: 0,
+            qname: "example.com.".into(),
+            qname_hash: QnameHash(1),
+            qtype: 1,
+            qclass: 1,
+            edns: EdnsSummary::default(),
+            ede_off: 0,
+            ede_len: 0,
+            latency_ms: 0,
+            fragment_count: 1,
+            segment_count: 1,
+            ip_fragmented: false,
+            unanswered: false,
+            tc_retry: false,
+            paired: false,
+            initiator_is_src: false,
+        }
+    }
+
+    #[test]
+    fn build_counts_tracks_responses_without_ede() {
+        let filter = build_compiled(Predicate::True, "", QrSelection::Response);
+        let (counts, stats) = build_counts_filtered(
+            &[sample_response()],
+            &[],
+            &filter,
+            &EvalContext::default(),
+        );
+        assert_eq!(stats.matched, 1);
+        assert_eq!(counts.responses_total, 1);
+        assert_eq!(counts.responses_with_ede, 0);
+        let rows = rows_for_view(&counts, &ViewId::Ede, true, false);
+        assert_eq!(
+            rows.iter().find(|(k, _)| k == "no EDE").map(|(_, n)| *n),
+            Some(1)
+        );
+    }
 
     #[test]
     fn ede_view_no_ede_row_when_enabled() {

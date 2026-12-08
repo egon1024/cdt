@@ -212,7 +212,11 @@ pub fn replay_file_scaled(
         eprintln!("{hint}");
     }
     enrich_hub.shutdown();
-    Ok(ReplayOutcome { body, status })
+    Ok(ReplayOutcome {
+        body,
+        status,
+        counts: snap.counts,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

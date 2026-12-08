@@ -3,6 +3,7 @@ mod common;
 use std::process::Command;
 
 use flux::options::FluxOptions;
+use flux::pipeline::{replay_file, replay_file_scaled};
 use tempfile::tempdir;
 
 #[test]
@@ -181,6 +182,34 @@ fn pairing_off_note() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("pairing off"));
+}
+
+#[test]
+fn ede_no_row_when_responses_lack_ede() {
+    let dir = tempdir().unwrap();
+    common::regenerate_fixtures(dir.path());
+    let pcap = dir.path().join("udp-basic.pcap");
+    let opts = FluxOptions::parse(&[
+        "+qr=response".into(),
+        "+views=ede".into(),
+        "+ede-show-no-ede=on".into(),
+    ])
+    .unwrap();
+    assert!(opts.ede_show_no_ede);
+    let out = replay_file_scaled(pcap.to_str().unwrap(), &opts).unwrap();
+    assert_eq!(
+        out.counts.responses_total, 3,
+        "responses_total in window counts"
+    );
+    assert!(
+        out.counts.responses_with_ede < out.counts.responses_total,
+        "fixture should include responses without EDE"
+    );
+    let body = replay_file(pcap.to_str().unwrap(), &opts).unwrap();
+    assert!(
+        body.contains("no EDE"),
+        "expected no EDE row in output:\n{body}"
+    );
 }
 
 #[test]
