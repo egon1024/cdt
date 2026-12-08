@@ -13,6 +13,18 @@ fn interface_and_read_conflict() {
 }
 
 #[test]
+fn long_version_names_openspec_phase() {
+    let bin = env!("CARGO_BIN_EXE_flux");
+    let out = Command::new(bin).arg("--version").output().unwrap();
+    assert!(out.status.success());
+    let ver = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        ver.contains("phase 7"),
+        "flux --version should track G7 lab preflight; got: {ver}"
+    );
+}
+
+#[test]
 fn help_lists_subcommands() {
     let bin = env!("CARGO_BIN_EXE_flux");
     let out = Command::new(bin).arg("--help").output().unwrap();
