@@ -2,6 +2,8 @@
 mod config_panel;
 mod ingest;
 #[cfg(target_os = "linux")]
+mod live_batch;
+#[cfg(target_os = "linux")]
 pub mod live_capture;
 mod live_ingest;
 mod notices;
@@ -83,13 +85,17 @@ pub fn run_watch(
                 )));
             }
         }
+        let source = live_capture::LivePacketSource::open(&listeners, &options)
+            .map_err(PipelineError::Live)?;
         if use_tui {
-            let source = live_capture::LivePacketSource::open(&listeners, &options)
-                .map_err(PipelineError::Live)?;
             return run_live_tui(source, options, listeners, session_notices);
         }
+        if options.no_tui {
+            return live_batch::run_live_batch(source, options, listeners, session_notices);
+        }
         Err(PipelineError::Config(
-            "live capture requires a TTY; use -r for batch replay".into(),
+            "live capture requires a TTY; use +no-tui for batch output or -r for file replay"
+                .into(),
         ))
     }
 

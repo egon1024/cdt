@@ -35,6 +35,8 @@ pub struct FluxOptions {
     pub batch_limit: usize,
     /// Live TUI refresh rate (updates per second); default 1 Hz.
     pub tui_hz: u32,
+    /// Emit batch tables on stdout for live capture (no ratatui); for scripts and G7-style labs.
+    pub no_tui: bool,
     pub events: EventsMode,
     pub filter_tokens: Vec<String>,
     pub preset: Option<String>,
@@ -341,6 +343,7 @@ impl Default for FluxOptions {
             batch_views: vec![ViewId::Sources, ViewId::Qtype, ViewId::QnameLevel(2)],
             batch_limit: 50,
             tui_hz: 1,
+            no_tui: false,
             events: EventsMode::Off,
             filter_tokens: Vec::new(),
             preset: None,
@@ -587,6 +590,9 @@ fn parse_plus_option(
         }
         "promisc" => {
             opts.promisc = true;
+        }
+        "no-tui" => {
+            opts.no_tui = true;
         }
         "workers" => {
             let v = require_value(key, value)?;
@@ -950,7 +956,7 @@ fn is_flow_option_token(rest: &str) -> bool {
         "pairing" => matches!(value, Some("on" | "off" | "true" | "false" | "0" | "1")),
         "pair-timeout" | "pair-max" | "dedup-window" | "flow-threads" | "workers" | "port"
         | "queue" | "mem" | "overload" | "exclude-iface" | "tui-hz" => value.is_some(),
-        "promisc" | "max-flow-threads" | "dedup" => true,
+        "promisc" | "no-tui" | "max-flow-threads" | "dedup" => true,
         "qr" => value.is_some_and(|v| parse_qr(v).is_ok()),
         _ => false,
     }
@@ -1250,6 +1256,12 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert_eq!(err, "unknown option: +nobogus");
+    }
+
+    #[test]
+    fn no_tui_flag_parses() {
+        let o = FluxOptions::parse(&["+no-tui".into()]).unwrap();
+        assert!(o.no_tui);
     }
 
     #[test]
