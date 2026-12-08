@@ -540,6 +540,7 @@ fn handle_one_event(
         Event::Key(key) => {
             let had_overlay = modal.is_open();
             let view_before = view.clone();
+            let show_missing_before = (options.enrich_show_unknown, options.ede_show_no_ede);
             let hints = hint_engine.evaluate(
                 &[ListenerMeasurements {
                     iface: iface.to_string(),
@@ -596,7 +597,8 @@ fn handle_one_event(
                 key.modifiers,
                 Some(&scroll_ctx),
             );
-            if *view != view_before {
+            let show_missing_after = (options.enrich_show_unknown, options.ede_show_no_ede);
+            if *view != view_before || show_missing_before != show_missing_after {
                 view_format_cache.invalidate_all();
                 tick_rate.prev.clear();
                 tick_rate.view = view.clone();
@@ -648,7 +650,13 @@ fn maybe_redraw(
     if overlay_dismiss
         && !modal.is_open()
         && cache.is_valid()
-        && live_view_population_notice(view, agg.filter.header.qr, options.pairing).is_none()
+        && live_view_population_notice(
+            view,
+            agg.filter.header.qr,
+            options.pairing,
+            options.enrich_show_unknown || options.ede_show_no_ede,
+        )
+        .is_none()
     {
         draw_cached_main_frame(term, cache, pipeline)?;
     } else {
@@ -798,8 +806,9 @@ fn draw_live_frame(
         tick_interval_secs: refresh.as_secs_f64(),
         replay_wall_secs: None,
     };
+    let missing_rows = options.enrich_show_unknown || options.ede_show_no_ede;
     let main_text = if let Some(notice) =
-        live_view_population_notice(view, agg.filter.header.qr, options.pairing)
+        live_view_population_notice(view, agg.filter.header.qr, options.pairing, missing_rows)
     {
         format_live_view_notice(view, &notice, total, &display)
     } else {

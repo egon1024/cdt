@@ -232,6 +232,7 @@ pub fn live_view_population_notice(
     view: &ViewId,
     qr: QrSelection,
     pairing_enabled: bool,
+    show_missing_rows: bool,
 ) -> Option<String> {
     if view.is_latency_view() && !pairing_enabled {
         return Some(
@@ -251,11 +252,17 @@ pub fn live_view_population_notice(
         } else {
             "This view counts DNS responses"
         };
+        let u_hint = if show_missing_rows {
+            "Show missing rows (U): on — a \"no EDE\" row will appear in the table below once responses are counted.\n"
+        } else {
+            "Press U to show a \"no EDE\" row for responses without EDE (after +qr includes responses).\n"
+        };
         return Some(format!(
             "{lead}, but views are counting queries only (qr=query).\n\n\
              Restart flux watch with +qr=response or +qr=both to include responses.\n\
              When +qr is omitted, flux defaults to queries only.\n\
-             Press c to confirm qr; U adds a \"no EDE\" row once responses are in the window.\n"
+             Press c to confirm qr.\n\
+             {u_hint}"
         ));
     }
     None
@@ -364,8 +371,16 @@ mod tests {
     fn population_notice_for_ede_under_query_qr() {
         use crate::filter::QrSelection;
 
-        assert!(live_view_population_notice(&ViewId::Ede, QrSelection::Query, false).is_some());
-        assert!(live_view_population_notice(&ViewId::Ede, QrSelection::Response, false).is_none());
+        assert!(
+            live_view_population_notice(&ViewId::Ede, QrSelection::Query, false, false).is_some()
+        );
+        assert!(
+            live_view_population_notice(&ViewId::Ede, QrSelection::Response, false, false)
+                .is_none()
+        );
+        let on =
+            live_view_population_notice(&ViewId::Ede, QrSelection::Query, false, true).unwrap();
+        assert!(on.contains("Show missing rows (U): on"));
     }
 
     #[test]
@@ -373,7 +388,7 @@ mod tests {
         use crate::filter::QrSelection;
 
         assert!(
-            live_view_population_notice(&ViewId::LatencyDst, QrSelection::Response, false)
+            live_view_population_notice(&ViewId::LatencyDst, QrSelection::Response, false, false)
                 .is_some()
         );
     }
