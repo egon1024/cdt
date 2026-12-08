@@ -36,12 +36,43 @@ impl Default for TableDisplay {
 }
 
 pub fn render_table_header(title: &str, total: u64, display: &TableDisplay) -> String {
+    render_table_header_with_basis(title, total, display, None)
+}
+
+/// When `percent_of_responses` is set and differs from `total`, the banner notes that row
+/// percentages use the response count (e.g. EDE view with `+qr=both`).
+pub fn render_table_header_with_basis(
+    title: &str,
+    total: u64,
+    display: &TableDisplay,
+    percent_of_responses: Option<u64>,
+) -> String {
     let rate = rate_mode_label(display.rate_mode);
     let sort = match display.view_sort {
         ViewSort::Count => "count",
         ViewSort::Rate => "rate",
     };
-    format!("=== {title} ({total} messages) · +rate={rate} sort={sort} ===\n")
+    let pct_note = percent_of_responses
+        .filter(|&r| r > 0 && r != total)
+        .map(|r| format!(" · % of {r} responses"))
+        .unwrap_or_default();
+    format!("=== {title} ({total} messages{pct_note}) · +rate={rate} sort={sort} ===\n")
+}
+
+fn count_view_percent_denominator(view: &ViewId, counts: &ViewCounts, filter_total: u64) -> u64 {
+    if matches!(view, ViewId::Ede | ViewId::SrcXEde) {
+        counts.responses_total.max(1)
+    } else {
+        filter_total.max(1)
+    }
+}
+
+fn count_view_percent_column_label(view: &ViewId) -> &'static str {
+    if matches!(view, ViewId::Ede | ViewId::SrcXEde) {
+        "% resp"
+    } else {
+        "Percent"
+    }
 }
 
 /// `terminal_width`: when set (TUI), name column grows with the pane; when `None`, uses a fixed layout.
@@ -71,7 +102,12 @@ pub fn format_batch_tables(
     };
     for view in views {
         let title = view_title(view);
-        out.push_str(&render_table_header(&title, total, display));
+        let pct_basis = matches!(view, ViewId::Ede | ViewId::SrcXEde)
+            .then(|| counts.responses_total)
+            .filter(|&r| r > 0);
+        out.push_str(&render_table_header_with_basis(
+            &title, total, display, pct_basis,
+        ));
         if view.is_latency_view() {
             out.push_str(&format_latency_table(counts, view, limit, terminal_width));
         } else {
@@ -92,8 +128,11 @@ pub fn format_batch_tables(
             rated.retain(|(k, _, _)| keep.contains(k));
             let (name_w, count_w, rate_w, pct_w) =
                 count_table_layout(&rated, limit, terminal_width);
-            out.push_str(&format_count_table_header(name_w, count_w, rate_w, pct_w));
-            let denom = total.max(1);
+            let pct_label = count_view_percent_column_label(view);
+            out.push_str(&format_count_table_header(
+                name_w, count_w, rate_w, pct_w, pct_label,
+            ));
+            let denom = count_view_percent_denominator(view, counts, total);
             for (key, count, rate) in rated.iter().take(limit) {
                 let pct = (count.saturating_mul(10000) / denom) as f64 / 100.0;
                 let key_disp = truncate_key_left(key, name_w);
@@ -174,10 +213,16 @@ fn row_char_width(name_w: usize, count_w: usize, rate_w: usize, pct_w: usize) ->
     TABLE_INDENT + name_w + COL_GAP + count_w + COL_GAP + rate_w + COL_GAP + pct_w
 }
 
-fn format_count_table_header(name_w: usize, count_w: usize, rate_w: usize, pct_w: usize) -> String {
+fn format_count_table_header(
+    name_w: usize,
+    count_w: usize,
+    rate_w: usize,
+    pct_w: usize,
+    pct_label: &str,
+) -> String {
     format!(
         "  {:<name_w$} {:>count_w$} {:>rate_w$} {:>pct_w$}\n",
-        "Name", "Count", "Rate", "Percent"
+        "Name", "Count", "Rate", pct_label
     )
 }
 
@@ -365,6 +410,34 @@ mod tests {
         };
         c.latency_dst.insert("192.0.2.99".into(), silent);
         c
+    }
+
+    #[test]
+    fn ede_percent_uses_response_denominator_when_qr_includes_queries() {
+        let counts = ViewCounts {
+            responses_total: 24,
+            responses_with_ede: 0,
+            ..ViewCounts::default()
+        };
+        let display = TableDisplay::default();
+        let out = format_batch_tables(
+            &counts,
+            &[ViewId::Ede],
+            10,
+            48,
+            50,
+            true,
+            false,
+            None,
+            &display,
+        );
+        assert!(out.contains("% of 24 responses"), "{out}");
+        assert!(out.contains("no EDE"), "{out}");
+        assert!(out.contains("100.00%"), "expected 24/24 responses: {out}");
+        assert!(
+            !out.contains("50.00%"),
+            "should not divide by matched message total: {out}"
+        );
     }
 
     #[test]
