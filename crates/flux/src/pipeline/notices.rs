@@ -171,6 +171,10 @@ mod tests {
         assert!(bold_unread);
         n.mark_all_read();
         let read_line = n.tui_footer_line(TUI_FOOTER_HINTS);
-        assert_eq!(read_line.spans.len(), 2);
+        let any_bold = read_line
+            .spans
+            .iter()
+            .any(|s| s.style.add_modifier.contains(Modifier::BOLD));
+        assert!(!any_bold);
     }
 }
