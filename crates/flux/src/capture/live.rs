@@ -148,6 +148,20 @@ impl LiveCapture {
         Ok(())
     }
 
+    /// Block up to `timeout_ms` waiting for readability (used by capture threads when idle).
+    pub fn poll_readable(&self, timeout_ms: i32) -> Result<bool, LiveCaptureError> {
+        let mut pfd = libc::pollfd {
+            fd: self.fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+        if rc < 0 {
+            return Err(LiveCaptureError::Io(io::Error::last_os_error()));
+        }
+        Ok(rc > 0 && (pfd.revents & libc::POLLIN) != 0)
+    }
+
     pub fn try_recv_packet(&self) -> Result<Option<super::RawPacket>, LiveCaptureError> {
         let mut buf = [0u8; 65_535];
         match self.recv_one(&mut buf) {

@@ -270,7 +270,12 @@ fn capture_thread_loop(
                         .record_drop(&iface);
                 }
             },
-            Ok(None) => std::thread::yield_now(),
+            Ok(None) => {
+                // Non-blocking recv: don't spin (multi-listener mode = one thread per socket).
+                if cap.poll_readable(25).unwrap_or(false) {
+                    continue;
+                }
+            }
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(1)),
         }
     }
