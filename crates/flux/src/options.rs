@@ -38,6 +38,7 @@ pub struct FluxOptions {
     /// Emit batch tables on stdout for live capture (no ratatui); for scripts and G7-style labs.
     pub no_tui: bool,
     pub events: EventsMode,
+    pub events_interval: Option<Duration>,
     pub filter_tokens: Vec<String>,
     pub preset: Option<String>,
     pub saved_filter: Option<String>,
@@ -144,6 +145,35 @@ pub enum ViewId {
 
 impl ViewId {
     /// Short label for the live TUI view picker and Tab cycle.
+    pub fn events_slug(&self) -> String {
+        match self {
+            Self::Sources => "src".into(),
+            Self::Destinations => "dst".into(),
+            Self::Qtype => "qtype".into(),
+            Self::Rcode => "rcode".into(),
+            Self::Opcode => "opcode".into(),
+            Self::QnameLevel(n) => n.to_string(),
+            Self::SrcXQname(n) => format!("src-x-qname-{n}"),
+            Self::Ede => "ede".into(),
+            Self::SrcXEde => "src-x-ede".into(),
+            Self::Interface => "iface".into(),
+            Self::Vlan => "vlan".into(),
+            Self::Transport => "transport".into(),
+            Self::LatencyDst => "latency-dst".into(),
+            Self::LatencySrc => "latency-src".into(),
+            Self::LatencyQtype => "latency-qtype".into(),
+            Self::LatencyClientAsn => "latency-client-asn".into(),
+            Self::LatencyServerAsn => "latency-server-asn".into(),
+            Self::ClientAsn => "client-asn".into(),
+            Self::ServerAsn => "server-asn".into(),
+            Self::ClientCountry => "client-country".into(),
+            Self::ServerCountry => "server-country".into(),
+            Self::ClientCity => "client-city".into(),
+            Self::ServerCity => "server-city".into(),
+            Self::Group(name) => format!("group:{name}"),
+        }
+    }
+
     pub fn tui_label(&self) -> String {
         match self {
             Self::Sources => "Sources".into(),
@@ -303,7 +333,7 @@ fn active_group_views(options: &FluxOptions) -> Vec<ViewId> {
     names.into_iter().map(ViewId::Group).collect()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventsMode {
     Off,
     Stdout,
@@ -345,6 +375,7 @@ impl Default for FluxOptions {
             tui_hz: 1,
             no_tui: false,
             events: EventsMode::Off,
+            events_interval: None,
             filter_tokens: Vec::new(),
             preset: None,
             saved_filter: None,
@@ -441,6 +472,19 @@ impl FluxOptions {
 
     pub fn events_to_stdout(&self) -> bool {
         matches!(self.events, EventsMode::Stdout)
+    }
+
+    pub fn events_active(&self) -> bool {
+        !matches!(self.events, EventsMode::Off)
+    }
+
+    pub fn events_interval(&self) -> Duration {
+        self.events_interval
+            .unwrap_or(Duration::from_secs(1))
+    }
+
+    pub fn replay_events_interval_secs(&self) -> Option<u64> {
+        self.events_interval.map(|d| d.as_secs().max(1))
     }
 
     pub fn options_overrode_window(&self) -> bool {
@@ -661,6 +705,23 @@ fn parse_plus_option(
             Some("") | Some("-") => opts.events = EventsMode::Stdout,
             Some(path) => opts.events = EventsMode::File(path.to_string()),
         },
+        "noevents" => {
+            opts.events = EventsMode::Off;
+        }
+        "events-interval" => {
+            let v = require_value(key, value)?;
+            let d = parse_duration_positive(v).map_err(|detail| OptionsError::InvalidValue {
+                name: key.into(),
+                detail,
+            })?;
+            if d.is_zero() {
+                return Err(OptionsError::InvalidValue {
+                    name: key.into(),
+                    detail: "must be greater than zero".into(),
+                });
+            }
+            opts.events_interval = Some(d);
+        }
         "preset" => {
             let v = require_value(key, value)?;
             opts.preset = Some(v.into());
@@ -955,8 +1016,10 @@ fn is_flow_option_token(rest: &str) -> bool {
         "tcp" => matches!(value, Some("off" | "simple" | "full")),
         "pairing" => matches!(value, Some("on" | "off" | "true" | "false" | "0" | "1")),
         "pair-timeout" | "pair-max" | "dedup-window" | "flow-threads" | "workers" | "port"
-        | "queue" | "mem" | "overload" | "exclude-iface" | "tui-hz" => value.is_some(),
-        "promisc" | "no-tui" | "max-flow-threads" | "dedup" => true,
+        | "queue" | "mem" | "overload" | "exclude-iface" | "tui-hz" | "events-interval" => {
+            value.is_some()
+        }
+        "promisc" | "no-tui" | "max-flow-threads" | "dedup" | "noevents" | "events" => true,
         "qr" => value.is_some_and(|v| parse_qr(v).is_ok()),
         _ => false,
     }
@@ -1156,6 +1219,19 @@ fn split_key_value(rest: &str) -> (&str, Option<&str>) {
     }
 }
 
+fn parse_duration_positive(v: &str) -> Result<Duration, String> {
+    let ms: u64 = if let Some(s) = v.strip_suffix("ms") {
+        s.parse().map_err(|_| v.to_string())?
+    } else if let Some(s) = v.strip_suffix('s') {
+        s.parse::<u64>()
+            .map_err(|_| v.to_string())?
+            .saturating_mul(1000)
+    } else {
+        v.parse().map_err(|_| v.to_string())?
+    };
+    Ok(Duration::from_millis(ms))
+}
+
 fn require_value<'a>(key: &str, value: Option<&'a str>) -> Result<&'a str, OptionsError> {
     match value {
         Some("") | None => Err(OptionsError::MissingValue(format!("+{key}"))),
@@ -1262,6 +1338,14 @@ mod tests {
     fn no_tui_flag_parses() {
         let o = FluxOptions::parse(&["+no-tui".into()]).unwrap();
         assert!(o.no_tui);
+    }
+
+    #[test]
+    fn noevents_and_events_interval_parse() {
+        let o = FluxOptions::parse(&["+noevents".into()]).unwrap();
+        assert_eq!(o.events, EventsMode::Off);
+        let o = FluxOptions::parse(&["+events-interval=5s".into()]).unwrap();
+        assert_eq!(o.events_interval, Some(Duration::from_secs(5)));
     }
 
     #[test]

@@ -75,6 +75,117 @@ fn count_view_percent_column_label(view: &ViewId) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct BatchViewRow {
+    pub key: String,
+    pub count: u64,
+    pub rate: f64,
+    pub share_pct: f64,
+    pub latency: Option<BatchLatencyRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BatchLatencyRow {
+    pub p50_ms: Option<u32>,
+    pub p95_ms: Option<u32>,
+    pub p99_ms: Option<u32>,
+    pub max_ms: Option<u32>,
+    pub unanswered: u64,
+}
+
+/// Rows for NDJSON `view` events — same ordering and values as batch tables.
+#[allow(clippy::too_many_arguments)]
+pub fn batch_view_rows(
+    counts: &ViewCounts,
+    view: &ViewId,
+    limit: usize,
+    total: u64,
+    key_cap: usize,
+    show_no_ede: bool,
+    show_enrich_unknown: bool,
+    display: &TableDisplay,
+) -> Vec<BatchViewRow> {
+    let tick_ref = display.tick_prev.as_ref();
+    let ctx = RateContext {
+        rate_mode: display.rate_mode,
+        view_sort: display.view_sort,
+        window: &display.window,
+        effective_window_secs: display.effective_window_secs,
+        counted_span_secs: display.counted_span_secs,
+        tick_prev: tick_ref,
+        tick_interval_secs: display.tick_interval_secs,
+        replay_wall_secs: display.replay_wall_secs,
+    };
+    if view.is_latency_view() {
+        let map = match view {
+            ViewId::LatencyDst => &counts.latency_dst,
+            ViewId::LatencySrc => &counts.latency_src,
+            ViewId::LatencyQtype => &counts.latency_qtype,
+            ViewId::LatencyClientAsn => &counts.latency_client_asn,
+            ViewId::LatencyServerAsn => &counts.latency_server_asn,
+            _ => return Vec::new(),
+        };
+        let mut rows: Vec<(&String, &LatencyKeyStats)> = map.iter().collect();
+        rows.sort_by(|a, b| {
+            b.1.hist
+                .percentile(95.0)
+                .cmp(&a.1.hist.percentile(95.0))
+                .then_with(|| a.0.cmp(b.0))
+        });
+        return rows
+            .into_iter()
+            .take(limit)
+            .map(|(key, stats)| {
+                let h = &stats.hist;
+                let answered = stats.response_count > 0;
+                let count = stats.response_count.saturating_add(stats.unanswered);
+                BatchViewRow {
+                    key: key.clone(),
+                    count,
+                    rate: 0.0,
+                    share_pct: 0.0,
+                    latency: Some(BatchLatencyRow {
+                        p50_ms: answered.then(|| h.percentile(50.0)),
+                        p95_ms: answered.then(|| h.percentile(95.0)),
+                        p99_ms: answered.then(|| h.percentile(99.0)),
+                        max_ms: answered.then(|| h.max_ms()),
+                        unanswered: stats.unanswered,
+                    }),
+                }
+            })
+            .collect();
+    }
+
+    let mut rows = rows_for_view(counts, view, show_no_ede, show_enrich_unknown);
+    let mut rated: Vec<(String, u64, f64)> = rows
+        .drain(..)
+        .map(|(key, count)| {
+            let rate = rate_for_row(count, &key, &ctx);
+            (key, count, rate)
+        })
+        .collect();
+    apply_view_sort(&mut rated, display.view_sort);
+    let mut cap_rows: Vec<(String, u64)> = rated.iter().map(|(k, c, _)| (k.clone(), *c)).collect();
+    apply_key_cap(&mut cap_rows, key_cap);
+    let keep: std::collections::HashSet<String> = cap_rows.iter().map(|(k, _)| k.clone()).collect();
+    rated.retain(|(k, _, _)| keep.contains(k));
+    let denom = count_view_percent_denominator(view, counts, total);
+    rated
+        .into_iter()
+        .take(limit)
+        .map(|(key, count, rate)| {
+            let share_pct = (count.saturating_mul(10000) / denom) as f64 / 100.0;
+            BatchViewRow {
+                key,
+                count,
+                rate,
+                share_pct,
+                latency: None,
+            }
+        })
+        .collect()
+}
+
 /// `terminal_width`: when set (TUI), name column grows with the pane; when `None`, uses a fixed layout.
 #[allow(clippy::too_many_arguments)]
 pub fn format_batch_tables(

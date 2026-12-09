@@ -4,6 +4,7 @@ pub mod args;
 pub mod capture;
 pub mod cli;
 pub mod enrich;
+pub mod events;
 pub mod filter;
 pub mod flow;
 pub mod opcode;

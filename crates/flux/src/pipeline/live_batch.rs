@@ -35,6 +35,7 @@ pub fn run_live_batch(
     options: FluxOptions,
     listeners: Vec<ListenerSpec>,
     session_notices: SessionNotices,
+    events: &mut Option<crate::events::EventsSession>,
 ) -> Result<(), PipelineError> {
     let _ = session_notices;
     install_signal_handlers();
@@ -54,6 +55,8 @@ pub fn run_live_batch(
     );
     let mut pipeline = LivePipeline::new(&options, Default::default(), &listeners);
     let mut overlap = OverlapTracker::default();
+    let interval = options.events_interval();
+    let mut ticker = crate::events::LiveSnapshotTicker::new(interval);
 
     while !LIVE_BATCH_STOP.load(Ordering::SeqCst) {
         source.drain(512, |pkt| {
@@ -70,6 +73,34 @@ pub fn run_live_batch(
             .unwrap_or(0);
         agg.tick(now);
         pipeline.drain_flow_timeouts(&mut agg, now);
+
+        if events.is_some() && ticker.due() {
+            let snap = agg.snapshot();
+            let status = live_status(
+                &listeners,
+                &options,
+                &agg,
+                &pipeline,
+                &snap,
+                started,
+                &overlap,
+            );
+            let estimated = snap.total_messages;
+            if let Some(session) = events.as_mut() {
+                session
+                    .write_live_snapshot(
+                        &options,
+                        &agg,
+                        &status,
+                        None,
+                        estimated,
+                        interval.as_secs_f64().max(0.001),
+                        Some(agg.now_sec),
+                        agg.counters.late_records,
+                    )
+                    .map_err(|e| PipelineError::Config(e.to_string()))?;
+            }
+        }
 
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -123,9 +154,71 @@ pub fn run_live_batch(
         enrichment_misses: snap.counts.enrichment_misses,
     };
 
-    print!("{body}{}", status.format());
+    if !options.events_to_stdout() {
+        print!("{body}{}", status.format());
+    }
+    if let Some(session) = events.as_mut() {
+        session
+            .write_live_snapshot(
+                &options,
+                &agg,
+                &status,
+                None,
+                snap.total_messages,
+                interval.as_secs_f64().max(0.001),
+                Some(agg.now_sec),
+                agg.counters.late_records,
+            )
+            .map_err(|e| PipelineError::Config(e.to_string()))?;
+        session
+            .write_complete(
+                crate::events::CompleteReason::Interrupted,
+                &crate::events::RunTotals {
+                    messages_counted: snap.total_messages,
+                    packets: agg.counters.packets,
+                    wall_elapsed_secs: Some(started.elapsed().as_secs_f64()),
+                },
+            )
+            .map_err(|e| PipelineError::Config(e.to_string()))?;
+    }
     enrich_hub.shutdown();
     Ok(())
+}
+
+fn live_status(
+    listeners: &[ListenerSpec],
+    options: &FluxOptions,
+    agg: &crate::window::Aggregator,
+    pipeline: &LivePipeline,
+    snap: &crate::window::WindowTotals,
+    started: Instant,
+    overlap: &OverlapTracker,
+) -> StatusBar {
+    StatusBar {
+        input: WatchInput::Live {
+            interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
+        },
+        window: options.window.clone(),
+        effective_window_secs: snap.effective_window_secs,
+        filter: agg.filter.header.clone(),
+        match_stats: snap.match_stats,
+        counted_in_window: snap.total_messages,
+        counters: StatusLine {
+            packets: agg.counters.packets,
+            drops: agg.counters.capture_drops,
+            parse_busy_pct: pipeline.parse_busy_percent(),
+            queue_depth: pipeline.queue_depth(),
+            listener_frames: agg.counters.listener_packets,
+            recv_frames_last_tick: None,
+        },
+        flow: pipeline.flow_counters(),
+        pairing_enabled: options.pairing,
+        elapsed_secs: Some(started.elapsed().as_secs_f32()),
+        overload: None,
+        listener_stats: overlap.format_listener_lines(),
+        hints: Vec::new(),
+        enrichment_misses: snap.counts.enrichment_misses,
+    }
 }
 
 #[cfg(test)]

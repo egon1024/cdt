@@ -203,6 +203,7 @@ pub fn run_live(
     mut options: FluxOptions,
     listeners: Vec<ListenerSpec>,
     mut session_notices: SessionNotices,
+    events: &mut Option<crate::events::EventsSession>,
 ) -> Result<(), TuiError> {
     apply_thread_priority(ThreadRole::Tui);
     let iface_title = live_interface_title(&listeners);
@@ -261,6 +262,8 @@ pub fn run_live(
     let mut view_format_cache = ViewFormatCache::default();
     let mut tick_rate = TickRateTracker::default();
     let mut overlay_dismiss_redraw = false;
+    let events_interval = options.events_interval();
+    let mut events_ticker = crate::events::LiveSnapshotTicker::new(events_interval);
 
     'live: loop {
         if drain_events(
@@ -312,6 +315,19 @@ pub fn run_live(
         )? {
             force_redraw = false;
             overlay_dismiss_redraw = false;
+        }
+
+        if events.is_some() && events_ticker.due() {
+            emit_live_events_snapshot(
+                events,
+                &options,
+                &agg,
+                &pipeline,
+                &listeners,
+                &overlap,
+                start,
+                events_interval,
+            )?;
         }
 
         let mut drained_this_turn = 0u64;
@@ -530,8 +546,99 @@ pub fn run_live(
     }
     disable_raw_mode()?;
     term.backend_mut().execute(LeaveAlternateScreen)?;
+    if let Some(session) = events.as_mut() {
+        let snap = agg.snapshot();
+        let status = live_tui_status(&listeners, &options, &agg, &pipeline, &snap, start, &overlap);
+        session
+            .write_live_snapshot(
+                &options,
+                &agg,
+                &status,
+                None,
+                snap.total_messages,
+                events_interval.as_secs_f64().max(0.001),
+                Some(agg.now_sec),
+                agg.counters.late_records,
+            )
+            .map_err(|e| TuiError::Io(e))?;
+        session
+            .write_complete(
+                crate::events::CompleteReason::Interrupted,
+                &crate::events::RunTotals {
+                    messages_counted: snap.total_messages,
+                    packets: agg.counters.packets,
+                    wall_elapsed_secs: Some(start.elapsed().as_secs_f64()),
+                },
+            )
+            .map_err(TuiError::Io)?;
+    }
     enrich_hub.shutdown();
     Ok(())
+}
+
+fn live_tui_status(
+    listeners: &[ListenerSpec],
+    options: &FluxOptions,
+    agg: &Aggregator,
+    pipeline: &LivePipeline,
+    snap: &crate::window::WindowTotals,
+    start: Instant,
+    overlap: &OverlapTracker,
+) -> StatusBar {
+    StatusBar {
+        input: WatchInput::Live {
+            interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
+        },
+        window: options.window.clone(),
+        effective_window_secs: snap.effective_window_secs,
+        filter: agg.filter.header.clone(),
+        match_stats: snap.match_stats,
+        counted_in_window: snap.total_messages,
+        counters: StatusLine {
+            packets: agg.counters.packets,
+            drops: agg.counters.capture_drops,
+            parse_busy_pct: pipeline.parse_busy_percent(),
+            queue_depth: pipeline.queue_depth(),
+            listener_frames: agg.counters.listener_packets,
+            recv_frames_last_tick: None,
+        },
+        flow: pipeline.flow_counters(),
+        pairing_enabled: options.pairing,
+        elapsed_secs: Some(start.elapsed().as_secs_f32()),
+        overload: None,
+        listener_stats: overlap.format_listener_lines(),
+        hints: Vec::new(),
+        enrichment_misses: snap.counts.enrichment_misses,
+    }
+}
+
+fn emit_live_events_snapshot(
+    events: &mut Option<crate::events::EventsSession>,
+    options: &FluxOptions,
+    agg: &Aggregator,
+    pipeline: &LivePipeline,
+    listeners: &[ListenerSpec],
+    overlap: &OverlapTracker,
+    start: Instant,
+    interval: Duration,
+) -> Result<(), TuiError> {
+    let Some(session) = events.as_mut() else {
+        return Ok(());
+    };
+    let snap = agg.snapshot();
+    let status = live_tui_status(listeners, options, agg, pipeline, &snap, start, overlap);
+    session
+        .write_live_snapshot(
+            options,
+            agg,
+            &status,
+            None,
+            snap.total_messages,
+            interval.as_secs_f64().max(0.001),
+            Some(agg.now_sec),
+            agg.counters.late_records,
+        )
+        .map_err(TuiError::Io)
 }
 
 fn push_enrich_reload_notices(hub: &EnrichHub, notices: &mut SessionNotices) -> bool {

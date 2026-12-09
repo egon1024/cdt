@@ -196,7 +196,8 @@ fn ede_no_row_when_responses_lack_ede() {
     ])
     .unwrap();
     assert!(opts.ede_show_no_ede);
-    let out = replay_file_scaled(pcap.to_str().unwrap(), &opts).unwrap();
+    let mut events = None;
+    let out = replay_file_scaled(pcap.to_str().unwrap(), &opts, &mut events).unwrap();
     assert_eq!(
         out.counts.responses_total, 3,
         "responses_total in window counts"
@@ -205,7 +206,8 @@ fn ede_no_row_when_responses_lack_ede() {
         out.counts.responses_with_ede < out.counts.responses_total,
         "fixture should include responses without EDE"
     );
-    let body = replay_file(pcap.to_str().unwrap(), &opts).unwrap();
+    let mut events = None;
+    let body = replay_file(pcap.to_str().unwrap(), &opts, &mut events).unwrap();
     assert!(
         body.contains("no EDE"),
         "expected no EDE row in output:\n{body}"

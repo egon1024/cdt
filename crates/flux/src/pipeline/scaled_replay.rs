@@ -10,6 +10,7 @@ use crate::scale::flow_pool::FlowThreadPool;
 use crate::scale::memory::{MemoryBudget, MemoryCounters};
 use crate::scale::overload::{OverloadPolicy, OverloadState, scale_estimate_count};
 use crate::scale::workers::ParseWorkerPool;
+use crate::events::{CompleteReason, EventsSession, ReplayBoundaryScheduler, RunTotals};
 use crate::view::{TableDisplay, format_batch_tables};
 use crate::window::Aggregator;
 
@@ -21,6 +22,7 @@ use super::stats::{StatusBar, StatusLine, WatchInput};
 pub fn replay_file_scaled(
     path: &str,
     options: &FluxOptions,
+    events: &mut Option<EventsSession>,
 ) -> Result<ReplayOutcome, PipelineError> {
     let replay_started = std::time::Instant::now();
     let filter = options.compile_filter(&NoopResolver)?;
@@ -57,9 +59,14 @@ pub fn replay_file_scaled(
     }
 
     let mut overlap = OverlapTracker::default();
+    let replay_interval = options.replay_events_interval_secs();
+    let mut boundary = replay_interval.map(ReplayBoundaryScheduler::new);
+    let replay_tick_secs = replay_interval.map(|s| s as f64).unwrap_or(1.0);
+    let mut max_capture_sec = 0u64;
     let mut packet_index = 0usize;
     for pkt in iter_packets_multi(&mut source, "replay") {
         let pkt = pkt?;
+        max_capture_sec = max_capture_sec.max(pkt.timestamp_secs);
         if let Ok(l3) = parse_l3(&pkt, options.family, &options.dns_ports) {
             let fp = packet_fingerprint(&pkt, &l3);
             overlap.observe(fp, &pkt.iface);
@@ -120,6 +127,30 @@ pub fn replay_file_scaled(
 
         account_memory(&mut mem, &workers, &agg);
         apply_shrink_overload(&mut agg, &mut overload, options, &mem, &mem_budget);
+
+        if let Some(ref mut sched) = boundary {
+            for boundary_ts in sched.on_packet(pkt.timestamp_secs) {
+                agg.advance_capture_clock(boundary_ts);
+                if let Some(session) = events.as_mut() {
+                    write_replay_snapshot(
+                        session,
+                        options,
+                        &agg,
+                        path,
+                        &filter,
+                        &overload,
+                        use_pool,
+                        &flow_pool,
+                        &single_flow,
+                        &workers,
+                        &single_worker,
+                        &overlap,
+                        boundary_ts,
+                        replay_tick_secs,
+                    )?;
+                }
+            }
+        }
     }
 
     finalize_replay_clock(
@@ -133,11 +164,8 @@ pub fn replay_file_scaled(
     );
 
     let snap = agg.snapshot();
-    let estimated_total = if overload.estimate_marker {
-        scale_estimate_count(snap.total_messages, overload.sample_every)
-    } else {
-        snap.total_messages
-    };
+    let estimated_total = estimated_messages(&snap, &overload);
+    let wall_secs = replay_started.elapsed().as_secs_f64().max(0.001);
     let display = TableDisplay {
         rate_mode: options.rate_mode,
         view_sort: options.view_sort,
@@ -147,67 +175,83 @@ pub fn replay_file_scaled(
             .or(snap.effective_window_secs),
         counted_span_secs: snap.counted_span_secs,
         tick_prev: None,
-        tick_interval_secs: 1.0,
-        replay_wall_secs: Some(replay_started.elapsed().as_secs_f64().max(0.001)),
-    };
-    let mut body = format_batch_tables(
-        &snap.counts,
-        &options.batch_views,
-        options.batch_limit,
-        estimated_total,
-        options.key_cap,
-        options.ede_show_no_ede,
-        options.enrich_show_unknown,
-        None,
-        &display,
-    );
-    if overload.estimate_marker {
-        body = format!("~ estimates at 1/{}\n{body}", overload.sample_every);
-    }
-
-    let parse_busy = if use_pool {
-        workers.avg_busy_percent()
-    } else {
-        worker_busy_percent(&single_worker)
-    };
-    let queue_depth = if use_pool {
-        workers.queue_drops
-    } else {
-        single_worker.stats.queue_depth
-    };
-
-    let status = StatusBar {
-        input: WatchInput::Replay { path: path.into() },
-        window: options.window.clone(),
-        effective_window_secs: overload
-            .effective_window_secs
-            .or(snap.effective_window_secs),
-        filter: filter.header.clone(),
-        match_stats: snap.match_stats,
-        counted_in_window: estimated_total,
-        counters: StatusLine {
-            packets: agg.counters.packets,
-            drops: agg
-                .counters
-                .capture_drops
-                .saturating_add(workers.queue_drops),
-            parse_busy_pct: parse_busy,
-            queue_depth,
-            listener_frames: agg.counters.listener_packets,
-            recv_frames_last_tick: None,
-        },
-        flow: if use_pool {
-            flow_pool.merged_counters()
+        tick_interval_secs: if replay_interval.is_some() {
+            replay_tick_secs
         } else {
-            single_flow.counters
+            wall_secs
         },
-        pairing_enabled: options.pairing,
-        elapsed_secs: None,
-        overload: Some(overload),
-        listener_stats: overlap.format_listener_lines(),
-        hints: Vec::new(),
-        enrichment_misses: snap.counts.enrichment_misses,
+        replay_wall_secs: Some(wall_secs),
     };
+    let suppress_tables = options.events_to_stdout();
+    let body = if suppress_tables {
+        String::new()
+    } else {
+        let mut tables = format_batch_tables(
+            &snap.counts,
+            &options.batch_views,
+            options.batch_limit,
+            estimated_total,
+            options.key_cap,
+            options.ede_show_no_ede,
+            options.enrich_show_unknown,
+            None,
+            &display,
+        );
+        if overload.estimate_marker {
+            tables = format!("~ estimates at 1/{}\n{tables}", overload.sample_every);
+        }
+        tables
+    };
+
+    let status = build_replay_status(
+        path,
+        options,
+        &agg,
+        &filter,
+        &overload,
+        use_pool,
+        &flow_pool,
+        &single_flow,
+        &workers,
+        &single_worker,
+        &overlap,
+        &snap,
+        estimated_total,
+    );
+
+    if let Some(session) = events.as_mut() {
+        let final_ts = max_capture_sec;
+        let need_final = boundary.is_none()
+            || session.last_snapshot_capture_ts() != Some(final_ts);
+        if need_final {
+            write_replay_snapshot(
+                session,
+                options,
+                &agg,
+                path,
+                &filter,
+                &overload,
+                use_pool,
+                &flow_pool,
+                &single_flow,
+                &workers,
+                &single_worker,
+                &overlap,
+                final_ts,
+                display.tick_interval_secs,
+            )?;
+        }
+        session
+            .write_complete(
+                CompleteReason::Eof,
+                &RunTotals {
+                    messages_counted: estimated_total,
+                    packets: agg.counters.packets,
+                    wall_elapsed_secs: Some(wall_secs),
+                },
+            )
+            .map_err(|e| PipelineError::Config(e.to_string()))?;
+    }
     if let Some(hint) = overlap.high_overlap_hint(50.0) {
         eprintln!("{hint}");
     }
@@ -306,6 +350,125 @@ fn finalize_replay_clock(
     } else {
         agg.catch_up_stall(max_sec + 1);
     }
+}
+
+fn estimated_messages(
+    snap: &crate::window::WindowTotals,
+    overload: &OverloadState,
+) -> u64 {
+    if overload.estimate_marker {
+        scale_estimate_count(snap.total_messages, overload.sample_every)
+    } else {
+        snap.total_messages
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_replay_status(
+    path: &str,
+    options: &FluxOptions,
+    agg: &Aggregator,
+    filter: &crate::filter::CompiledFilter,
+    overload: &OverloadState,
+    use_pool: bool,
+    flow_pool: &FlowThreadPool,
+    single_flow: &FlowStage,
+    workers: &ParseWorkerPool,
+    single_worker: &ParseWorker,
+    overlap: &OverlapTracker,
+    snap: &crate::window::WindowTotals,
+    estimated_total: u64,
+) -> StatusBar {
+    let parse_busy = if use_pool {
+        workers.avg_busy_percent()
+    } else {
+        worker_busy_percent(single_worker)
+    };
+    let queue_depth = if use_pool {
+        workers.queue_drops
+    } else {
+        single_worker.stats.queue_depth
+    };
+    StatusBar {
+        input: WatchInput::Replay { path: path.into() },
+        window: options.window.clone(),
+        effective_window_secs: overload
+            .effective_window_secs
+            .or(snap.effective_window_secs),
+        filter: filter.header.clone(),
+        match_stats: snap.match_stats,
+        counted_in_window: estimated_total,
+        counters: StatusLine {
+            packets: agg.counters.packets,
+            drops: agg.counters
+                .capture_drops
+                .saturating_add(workers.queue_drops),
+            parse_busy_pct: parse_busy,
+            queue_depth,
+            listener_frames: agg.counters.listener_packets,
+            recv_frames_last_tick: None,
+        },
+        flow: if use_pool {
+            flow_pool.merged_counters()
+        } else {
+            single_flow.counters
+        },
+        pairing_enabled: options.pairing,
+        elapsed_secs: None,
+        overload: Some(overload.clone()),
+        listener_stats: overlap.format_listener_lines(),
+        hints: Vec::new(),
+        enrichment_misses: snap.counts.enrichment_misses,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_replay_snapshot(
+    session: &mut EventsSession,
+    options: &FluxOptions,
+    agg: &Aggregator,
+    path: &str,
+    filter: &crate::filter::CompiledFilter,
+    overload: &OverloadState,
+    use_pool: bool,
+    flow_pool: &FlowThreadPool,
+    single_flow: &FlowStage,
+    workers: &ParseWorkerPool,
+    single_worker: &ParseWorker,
+    overlap: &OverlapTracker,
+    capture_ts: u64,
+    tick_interval_secs: f64,
+) -> Result<(), PipelineError> {
+    let snap = agg.snapshot();
+    let estimated = estimated_messages(&snap, overload);
+    let status = build_replay_status(
+        path,
+        options,
+        agg,
+        filter,
+        overload,
+        use_pool,
+        flow_pool,
+        single_flow,
+        workers,
+        single_worker,
+        overlap,
+        &snap,
+        estimated,
+    );
+    session
+        .write_replay_snapshot(
+            options,
+            &snap,
+            &status,
+            Some(overload),
+            estimated,
+            tick_interval_secs,
+            capture_ts,
+            agg.capture_bounds_sec(),
+            agg.counters.late_records,
+        )
+        .map_err(|e| PipelineError::Config(e.to_string()))
 }
 
 fn account_memory(mem: &mut MemoryCounters, workers: &ParseWorkerPool, agg: &Aggregator) {

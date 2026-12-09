@@ -62,15 +62,30 @@ pub fn run_watch(
                 options.effective_flow_buckets().0
             );
         }
-        let out = replay_file(path, &options)?;
+        let mut events = crate::events::open_session(&options).map_err(|e| match e {
+            crate::events::EventsOpenError::Path { path, detail } => PipelineError::Config(
+                format!("flux watch: cannot open events file {path}: {detail}"),
+            ),
+            crate::events::EventsOpenError::Io(io) => PipelineError::Config(io.to_string()),
+        })?;
+        let out = replay_file(path, &options, &mut events)?;
         // Pcap replay always prints batch tables; a TTY must not suppress output (G2 lab).
+        // `+events` to stdout suppresses tables and emits NDJSON only.
         let _ = use_tui;
-        print!("{out}");
+        if !out.is_empty() {
+            print!("{out}");
+        }
         return Ok(());
     }
 
     #[cfg(target_os = "linux")]
     {
+        let mut events = crate::events::open_session(&options).map_err(|e| match e {
+            crate::events::EventsOpenError::Path { path, detail } => PipelineError::Config(
+                format!("flux watch: cannot open events file {path}: {detail}"),
+            ),
+            crate::events::EventsOpenError::Io(io) => PipelineError::Config(io.to_string()),
+        })?;
         let table = crate::capture::host_interface_table();
         let listeners =
             crate::capture::resolve_listeners(&interfaces, &options.exclude_iface, &table)
@@ -95,10 +110,16 @@ pub fn run_watch(
         let source = live_capture::LivePacketSource::open(&listeners, &options)
             .map_err(PipelineError::Live)?;
         if use_tui {
-            return run_live_tui(source, options, listeners, session_notices);
+            return run_live_tui(source, options, listeners, session_notices, &mut events);
         }
         if options.no_tui {
-            return live_batch::run_live_batch(source, options, listeners, session_notices);
+            return live_batch::run_live_batch(
+                source,
+                options,
+                listeners,
+                session_notices,
+                &mut events,
+            );
         }
         Err(PipelineError::Config(
             "live capture requires a TTY; use +no-tui for batch output or -r for file replay"
@@ -125,10 +146,11 @@ fn run_live_tui(
     options: FluxOptions,
     listeners: Vec<crate::capture::ListenerSpec>,
     session_notices: SessionNotices,
+    events: &mut Option<crate::events::EventsSession>,
 ) -> Result<(), PipelineError> {
     #[cfg(feature = "tui")]
     {
-        tui::run_live(source, options, listeners, session_notices).map_err(|e| match e {
+        tui::run_live(source, options, listeners, session_notices, events).map_err(|e| match e {
             tui::TuiError::Live(l) => PipelineError::Live(l),
             tui::TuiError::Io(io) => PipelineError::Config(io.to_string()),
             tui::TuiError::Options(o) => PipelineError::Options(o),

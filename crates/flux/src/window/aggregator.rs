@@ -195,6 +195,22 @@ impl Aggregator {
         self.expire_old_slices();
     }
 
+    pub fn capture_bounds_sec(&self) -> (Option<u64>, Option<u64>) {
+        let mut min = None::<u64>;
+        let mut max = None::<u64>;
+        for id in self.slices.keys() {
+            let sec = id.0;
+            min = Some(min.map_or(sec, |m| m.min(sec)));
+            max = Some(max.map_or(sec, |m| m.max(sec)));
+        }
+        (min, max)
+    }
+
+    /// Advance the rolling window to a capture-time instant (replay scrub / events boundaries).
+    pub fn advance_capture_clock(&mut self, capture_sec: u64) {
+        self.catch_up_stall(capture_sec);
+    }
+
     pub fn snapshot(&self) -> WindowTotals {
         WindowTotals {
             counts: self.window_totals.clone(),

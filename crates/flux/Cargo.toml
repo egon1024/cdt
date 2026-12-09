@@ -38,6 +38,7 @@ thiserror.workspace = true
 time.workspace = true
 regex = "1.11"
 serde.workspace = true
+serde_json.workspace = true
 serde_yaml = { workspace = true }
 ipnet = "2.10"
 maxminddb = "0.33.0"
