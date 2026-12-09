@@ -548,7 +548,9 @@ pub fn run_live(
     term.backend_mut().execute(LeaveAlternateScreen)?;
     if let Some(session) = events.as_mut() {
         let snap = agg.snapshot();
-        let status = live_tui_status(&listeners, &options, &agg, &pipeline, &snap, start, &overlap);
+        let status = live_tui_status(
+            &listeners, &options, &agg, &pipeline, &snap, start, &overlap,
+        );
         session
             .write_live_snapshot(
                 &options,
@@ -560,7 +562,7 @@ pub fn run_live(
                 Some(agg.now_sec),
                 agg.counters.late_records,
             )
-            .map_err(|e| TuiError::Io(e))?;
+            .map_err(TuiError::Io)?;
         session
             .write_complete(
                 crate::events::CompleteReason::Interrupted,
@@ -612,6 +614,7 @@ fn live_tui_status(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_live_events_snapshot(
     events: &mut Option<crate::events::EventsSession>,
     options: &FluxOptions,

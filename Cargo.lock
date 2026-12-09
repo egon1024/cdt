@@ -1211,6 +1211,7 @@ dependencies = [
  "clap",
  "clap_mangen",
  "delve",
+ "flux",
 ]
 
 [[package]]

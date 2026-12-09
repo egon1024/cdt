@@ -16,3 +16,4 @@ cdt = { path = "../cdt" }
 clap = { workspace = true }
 clap_mangen = "0.2"
 delve = { path = "../delve" }
+flux = { path = "../flux" }

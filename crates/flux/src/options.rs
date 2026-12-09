@@ -479,8 +479,7 @@ impl FluxOptions {
     }
 
     pub fn events_interval(&self) -> Duration {
-        self.events_interval
-            .unwrap_or(Duration::from_secs(1))
+        self.events_interval.unwrap_or(Duration::from_secs(1))
     }
 
     pub fn replay_events_interval_secs(&self) -> Option<u64> {
@@ -1312,6 +1311,15 @@ mod tests {
         .unwrap();
         assert_eq!(o.filter_files, vec!["/tmp/flux-g2/leaks.yaml".to_string()]);
         assert!(o.filter_tokens.is_empty());
+    }
+
+    #[test]
+    fn watch_options_help_covers_setting_keys() {
+        use crate::watch_options_help::{WATCH_OPTIONS_HELP, watch_setting_option_keys};
+        for key in watch_setting_option_keys() {
+            let needle = format!("+{key}");
+            assert!(WATCH_OPTIONS_HELP.contains(&needle), "help missing +{key}");
+        }
     }
 
     #[test]

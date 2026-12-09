@@ -5,14 +5,14 @@ pub use sink::{FileSink, Sink, StdoutSink};
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde_json::{json, Value};
-use time::format_description::well_known::Rfc3339;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use crate::options::{EventsMode, FluxOptions, WindowMode};
 use crate::pipeline::StatusBar;
 use crate::scale::overload::OverloadState;
-use crate::view::{batch_view_rows, BatchViewRow, TableDisplay};
+use crate::view::{BatchViewRow, TableDisplay, batch_view_rows};
 use crate::window::Aggregator;
 
 use sink::FileSink as EventsFileSink;
@@ -40,10 +40,14 @@ pub fn open_session(options: &FluxOptions) -> Result<Option<EventsSession>, Even
     let sink: Box<dyn Sink> = match &options.events {
         EventsMode::Off => return Ok(None),
         EventsMode::Stdout => Box::new(StdoutSink),
-        EventsMode::File(path) => Box::new(
-            EventsFileSink::create(path)
-                .map_err(|e| EventsOpenError::Path { path: path.clone(), detail: e })?,
-        ),
+        EventsMode::File(path) => {
+            Box::new(
+                EventsFileSink::create(path).map_err(|e| EventsOpenError::Path {
+                    path: path.clone(),
+                    detail: e,
+                })?,
+            )
+        }
     };
     let interval = options.events_interval();
     Ok(Some(EventsSession::new(sink, interval)))
@@ -91,6 +95,7 @@ impl EventsSession {
     }
 
     /// Live / generic wall-clock snapshot (heartbeat when idle).
+    #[allow(clippy::too_many_arguments)]
     pub fn write_live_snapshot(
         &mut self,
         options: &FluxOptions,
@@ -119,6 +124,7 @@ impl EventsSession {
     }
 
     /// Replay snapshot at a capture-time boundary.
+    #[allow(clippy::too_many_arguments)]
     pub fn write_replay_snapshot(
         &mut self,
         options: &FluxOptions,
@@ -145,6 +151,7 @@ impl EventsSession {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn write_snapshot_inner(
         &mut self,
         options: &FluxOptions,

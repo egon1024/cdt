@@ -19,8 +19,8 @@ fn long_version_names_openspec_phase() {
     assert!(out.status.success());
     let ver = String::from_utf8_lossy(&out.stdout);
     assert!(
-        ver.contains("phase 7"),
-        "flux --version should track G7 lab preflight; got: {ver}"
+        ver.contains("phase 8"),
+        "flux --version should track openspec phase; got: {ver}"
     );
 }
 

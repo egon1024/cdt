@@ -1,15 +1,17 @@
 use clap::{Parser, Subcommand};
 
+use crate::watch_options_help::WATCH_OPTIONS_HELP;
+
 #[cfg(target_os = "linux")]
 const FLUX_LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    " (cdt-flux-v1 through phase 7 multi-listener live capture)"
+    " (cdt-flux-v1 through phase 8 events, docs, and release)"
 );
 
 #[cfg(not(target_os = "linux"))]
 const FLUX_LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    " (cdt-flux-v1 through phase 7; replay-only on this OS)"
+    " (cdt-flux-v1 through phase 8; replay-only on this OS)"
 );
 
 #[derive(Debug, Parser)]
@@ -17,7 +19,9 @@ const FLUX_LONG_VERSION: &str = concat!(
     name = "flux",
     version,
     long_version = FLUX_LONG_VERSION,
-    about = "Live DNS traffic observer"
+    about = "Live DNS traffic observer",
+    after_long_help = "Full guide: /usr/share/doc/cdt/docs/flux.md (or docs/flux.md in source tarballs).\n\
+See also: flux(1)."
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -33,6 +37,12 @@ pub enum Command {
 }
 
 #[derive(Debug, Parser)]
+#[command(
+    about = "Observe live DNS traffic or replay a capture file",
+    long_about = "Observe live DNS traffic or replay a capture file.\n\
+Trailing arguments use dig-style +options (see below), not GNU --long-options.",
+    after_long_help = WATCH_OPTIONS_HELP
+)]
 pub struct WatchArgs {
     /// Network interface(s) for live capture (`eth0,lo`, or `eth0:threads=4`). Omit `-i` to
     /// capture every interface that is up (including loopback), minus any `+exclude-iface` match.

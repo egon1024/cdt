@@ -1,4 +1,5 @@
 use crate::capture::{iter_packets_multi, open_packet_source, parse_l3};
+use crate::events::{CompleteReason, EventsSession, ReplayBoundaryScheduler, RunTotals};
 use crate::filter::NoopResolver;
 use crate::flow::FlowStage;
 use crate::flow::packet_fingerprint;
@@ -10,7 +11,6 @@ use crate::scale::flow_pool::FlowThreadPool;
 use crate::scale::memory::{MemoryBudget, MemoryCounters};
 use crate::scale::overload::{OverloadPolicy, OverloadState, scale_estimate_count};
 use crate::scale::workers::ParseWorkerPool;
-use crate::events::{CompleteReason, EventsSession, ReplayBoundaryScheduler, RunTotals};
 use crate::view::{TableDisplay, format_batch_tables};
 use crate::window::Aggregator;
 
@@ -221,8 +221,7 @@ pub fn replay_file_scaled(
 
     if let Some(session) = events.as_mut() {
         let final_ts = max_capture_sec;
-        let need_final = boundary.is_none()
-            || session.last_snapshot_capture_ts() != Some(final_ts);
+        let need_final = boundary.is_none() || session.last_snapshot_capture_ts() != Some(final_ts);
         if need_final {
             write_replay_snapshot(
                 session,
@@ -352,10 +351,7 @@ fn finalize_replay_clock(
     }
 }
 
-fn estimated_messages(
-    snap: &crate::window::WindowTotals,
-    overload: &OverloadState,
-) -> u64 {
+fn estimated_messages(snap: &crate::window::WindowTotals, overload: &OverloadState) -> u64 {
     if overload.estimate_marker {
         scale_estimate_count(snap.total_messages, overload.sample_every)
     } else {
@@ -400,7 +396,8 @@ fn build_replay_status(
         counted_in_window: estimated_total,
         counters: StatusLine {
             packets: agg.counters.packets,
-            drops: agg.counters
+            drops: agg
+                .counters
                 .capture_drops
                 .saturating_add(workers.queue_drops),
             parse_busy_pct: parse_busy,

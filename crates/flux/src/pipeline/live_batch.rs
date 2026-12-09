@@ -77,13 +77,7 @@ pub fn run_live_batch(
         if events.is_some() && ticker.due() {
             let snap = agg.snapshot();
             let status = live_status(
-                &listeners,
-                &options,
-                &agg,
-                &pipeline,
-                &snap,
-                started,
-                &overlap,
+                &listeners, &options, &agg, &pipeline, &snap, started, &overlap,
             );
             let estimated = snap.total_messages;
             if let Some(session) = events.as_mut() {

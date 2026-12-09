@@ -16,6 +16,8 @@ pub mod rcode;
 pub mod scale;
 pub mod validate;
 pub mod view;
+pub mod watch_options_help;
 pub mod window;
 
 pub use args::Cli;
+pub use watch_options_help::WATCH_OPTIONS_HELP;

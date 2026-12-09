@@ -17,4 +17,7 @@ fn main() {
 
     let cdt_cmd = cdt::args::Cli::command();
     clap_mangen::generate_to(cdt_cmd, &out_dir).expect("generate cdt.1");
+
+    let flux_cmd = flux::Cli::command();
+    clap_mangen::generate_to(flux_cmd, &out_dir).expect("generate flux.1");
 }

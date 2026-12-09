@@ -14,7 +14,7 @@ fn flux(args: &[&str]) -> std::process::Output {
 }
 
 fn ndjson_lines(stdout: &[u8]) -> Vec<Value> {
- _stdout_lines(stdout)
+    _stdout_lines(stdout)
         .into_iter()
         .filter_map(|l| serde_json::from_str(&l).ok())
         .collect()
@@ -50,7 +50,11 @@ fn events_stdout_suppresses_tables() {
         "+views=src,qtype",
         "+events",
     ]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(!stdout.contains("==="), "tables leaked: {stdout}");
     let lines = ndjson_lines(&out.stdout);
@@ -71,13 +75,7 @@ fn events_equals_and_dash_match_bare_events() {
         "+events",
     ]);
     for flag in ["+events=", "+events=-"] {
-        let out = flux(&[
-            "watch",
-            "-r",
-            pcap.to_str().unwrap(),
-            "+views=src",
-            flag,
-        ]);
+        let out = flux(&["watch", "-r", pcap.to_str().unwrap(), "+views=src", flag]);
         assert!(out.status.success());
         assert_eq!(
             json_lines_excluding_complete(&out.stdout),
@@ -115,7 +113,10 @@ fn events_interval_rejects_empty_and_zero() {
         let err = FluxOptions::parse(&[tok.into()]).unwrap_err();
         let msg = err.to_string();
         assert!(
-            matches!(err, OptionsError::MissingValue(_) | OptionsError::InvalidValue { .. }),
+            matches!(
+                err,
+                OptionsError::MissingValue(_) | OptionsError::InvalidValue { .. }
+            ),
             "{msg}"
         );
         assert!(msg.contains("events-interval"), "{msg}");
