@@ -141,18 +141,84 @@ impl ViewFormatCache {
     }
 }
 
+fn listener_iface_label(spec: &ListenerSpec) -> String {
+    if spec.capture_threads > 1 {
+        format!("{}:threads={}", spec.iface, spec.capture_threads)
+    } else {
+        spec.iface.clone()
+    }
+}
+
 fn live_interface_title(listeners: &[ListenerSpec]) -> String {
     listeners
         .iter()
-        .map(|l| {
-            if l.capture_threads > 1 {
-                format!("{}:threads={}", l.iface, l.capture_threads)
-            } else {
-                l.iface.clone()
-            }
-        })
+        .map(listener_iface_label)
         .collect::<Vec<_>>()
         .join(",")
+}
+
+/// Keep the main TUI block title short when capturing on many interfaces.
+fn live_interface_title_for_header(listeners: &[ListenerSpec], max_chars: usize) -> String {
+    if listeners.is_empty() {
+        return "(none)".into();
+    }
+    let full = live_interface_title(listeners);
+    if full.chars().count() <= max_chars {
+        return full;
+    }
+    let total = listeners.len();
+    let mut shown = 0usize;
+    let mut out = String::new();
+    for spec in listeners {
+        let part = listener_iface_label(spec);
+        let sep = if out.is_empty() { "" } else { "," };
+        let next = format!("{out}{sep}{part}");
+        let remaining = total - shown - 1;
+        let suffix = if remaining > 0 {
+            format!("… (+{remaining})")
+        } else {
+            String::new()
+        };
+        let need = next.chars().count() + suffix.chars().count();
+        if need > max_chars && !out.is_empty() {
+            break;
+        }
+        if need > max_chars {
+            let suffix = format!("… (+{total})");
+            let budget = max_chars.saturating_sub(suffix.chars().count());
+            return format!("{}{suffix}", truncate_chars_end(&part, budget));
+        }
+        out = next;
+        shown += 1;
+    }
+    let remaining = total.saturating_sub(shown);
+    if remaining > 0 {
+        out.push_str(&format!("… (+{remaining})"));
+    }
+    out
+}
+
+fn truncate_chars_end(s: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return "…".into();
+    }
+    if s.chars().count() <= max_chars {
+        return s.to_string();
+    }
+    if max_chars == 1 {
+        return "…".into();
+    }
+    let take = max_chars - 1;
+    format!("{}…", s.chars().take(take).collect::<String>())
+}
+
+fn header_iface_char_budget(term_width: u16, smart_tag: &str) -> usize {
+    const PREFIX: &str = "flux watch ";
+    const MIN_IFACE_CHARS: usize = 20;
+    let fixed = PREFIX.chars().count()
+        + smart_tag.chars().count()
+        + 4; // block border / padding
+    (term_width as usize).saturating_sub(fixed).max(MIN_IFACE_CHARS)
 }
 
 fn listener_measurements(
@@ -937,7 +1003,12 @@ fn draw_live_frame(
     let total = agg.total_in_window;
     let smart = agg.smart_qname_labels;
     let smart_tag = if smart { " smart-qname" } else { "" };
-    let title = format!("flux watch {iface_title}{smart_tag}");
+    let term_w = term.size()?.width;
+    let iface_header = live_interface_title_for_header(
+        listeners,
+        header_iface_char_budget(term_w, smart_tag),
+    );
+    let title = format!("flux watch {iface_header}{smart_tag}");
 
     let status = StatusBar {
         input: WatchInput::Live {
@@ -1067,4 +1138,39 @@ fn drain_capture(
         }
         pipeline.process_packet(agg, &pkt, options);
     })
+}
+
+#[cfg(test)]
+mod header_title_tests {
+    use super::*;
+    use crate::capture::ListenerSpec;
+
+    fn spec(iface: &str) -> ListenerSpec {
+        ListenerSpec {
+            iface: iface.into(),
+            capture_threads: 1,
+        }
+    }
+
+    #[test]
+    fn header_title_ellipsis_when_many_interfaces() {
+        let listeners: Vec<_> = (0..30).map(|i| spec(&format!("eth{i}"))).collect();
+        let short = live_interface_title_for_header(&listeners, 40);
+        assert!(short.contains("… (+"), "{short}");
+        assert!(short.chars().count() <= 40, "{short}");
+    }
+
+    #[test]
+    fn header_title_keeps_short_lists() {
+        let listeners = vec![spec("br0"), spec("lo")];
+        let title = live_interface_title_for_header(&listeners, 80);
+        assert_eq!(title, "br0,lo");
+    }
+
+    #[test]
+    fn header_budget_reserves_smart_qname_tag() {
+        let budget_off = header_iface_char_budget(100, "");
+        let budget_on = header_iface_char_budget(100, " smart-qname");
+        assert!(budget_on < budget_off);
+    }
 }

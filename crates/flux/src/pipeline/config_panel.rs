@@ -138,18 +138,20 @@ pub fn format_config_lines(
         out.push(format!("  filter-file {path}"));
     }
 
-    out.push(String::new());
-    out.push("== Enrichment databases ==".into());
-    out.push(path_line("asn-db", &options.asn_db));
-    out.push(path_line("geo-db", &options.geo_db));
-    if options.enrich_miss_default.is_some() {
-        out.push(format!(
-            "  enrich-miss-default {}",
-            options
-                .enrich_miss_default
-                .as_deref()
-                .unwrap_or("(not set)")
-        ));
+    let mut enrich_lines = Vec::new();
+    if let Some(p) = &options.asn_db {
+        enrich_lines.push(format!("  asn-db {}", p.display()));
+    }
+    if let Some(p) = &options.geo_db {
+        enrich_lines.push(format!("  geo-db {}", p.display()));
+    }
+    if let Some(label) = options.enrich_miss_default.as_deref() {
+        enrich_lines.push(format!("  enrich-miss-default {label}"));
+    }
+    if !enrich_lines.is_empty() {
+        out.push(String::new());
+        out.push("== Enrichment databases ==".into());
+        out.extend(enrich_lines);
     }
 
     out.push(String::new());
@@ -206,13 +208,6 @@ fn events_label(mode: &EventsMode) -> String {
     }
 }
 
-fn path_line(label: &str, path: &Option<std::path::PathBuf>) -> String {
-    match path {
-        Some(p) => format!("  {label} {}", p.display()),
-        None => format!("  {label} (not set)"),
-    }
-}
-
 fn push_token_list(out: &mut Vec<String>, name: &str, items: &[String]) {
     if !items.is_empty() {
         out.push(format!("  {name} {}", items.join(" ")));
@@ -238,5 +233,28 @@ mod tests {
                 .any(|l| l.contains("br0") && l.contains("attached"))
         );
         assert!(lines.iter().any(|l| l.contains("flow threads")));
+    }
+
+    #[test]
+    fn omits_enrichment_section_when_no_databases() {
+        let options = FluxOptions::default();
+        let pipeline = LivePipeline::new(&options, Default::default(), &[]);
+        let lines = format_config_lines(&options, &[], "lo", None, None, &pipeline);
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l.contains("Enrichment databases") || l.contains("asn-db")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn lists_only_configured_enrichment_paths() {
+        let mut options = FluxOptions::default();
+        options.asn_db = Some(std::path::PathBuf::from("/tmp/asn.mmdb"));
+        let pipeline = LivePipeline::new(&options, Default::default(), &[]);
+        let lines = format_config_lines(&options, &[], "lo", None, None, &pipeline);
+        assert!(lines.iter().any(|l| l.contains("asn-db /tmp/asn.mmdb")));
+        assert!(!lines.iter().any(|l| l.contains("geo-db")));
     }
 }
