@@ -1,6 +1,8 @@
 # flux NDJSON events
 
-`+events` writes **snapshots** of windowed views and counters — not one line per DNS message.
+`+events` turns on **snapshots** of windowed views and counters — not one line per DNS message.
+
+**Default:** snapshots are **off**. Without `+events`, you get the TUI (on a terminal) or batch tables (non-TTY / `+no-tui`). There is no `+noevents` flag on flux (unlike `delve trace`, which uses `+noevents` to negate `+events`). Future releases may add event-type selection; v1 emits the same `view`, `summary`, and `complete` lines whenever events are enabled.
 
 ## Destinations
 
@@ -8,8 +10,6 @@
 |------|--------|
 | `+events`, `+events=`, `+events=-` | NDJSON on stdout; no TUI or batch tables |
 | `+events=/path/to/file` | Snapshots to file; terminal behavior unchanged |
-
-Omit `+events` for the default (no NDJSON). There is no `+noevents` flag; turning events off means not passing `+events`.
 
 ## Snapshot shape
 

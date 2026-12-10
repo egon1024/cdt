@@ -6,7 +6,7 @@ flux aggregates DNS observations into rolling windows and top-N views. It does *
 
 Operators who need message-level or wire-level records should capture a pcap (`tcpdump -w`, `tshark`, …) and replay it through `flux watch -r` for statistics, or inspect the pcap directly.
 
-With `+events`, flux emits **snapshots** of the current windowed state (view tables + summary counters), suitable for dashboards and CI — see [events](events.md).
+Without `+events`, output is human-oriented (TUI or batch tables). With `+events`, flux emits **snapshots** of the current windowed state (view tables + summary counters), suitable for dashboards and CI — see [events](events.md). Snapshots are opt-in; flux does not provide `+noevents` (delve trace does).
 
 ## Pipeline mental model
 

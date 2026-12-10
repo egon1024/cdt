@@ -36,7 +36,7 @@ Installed packages ship `man flux` and this guide at `/usr/share/doc/cdt/docs/fl
 - **Watch** — `flux watch -i …` live or `flux watch -r capture.pcap` replay.
 - **Views** — sources, qtypes, qname levels, EDE, latency, enrichment dimensions; `+views=` and TUI keys (`?`, `f`, `R`).
 - **Filters** — dig-style `+` fields, presets, saved filters; `flux validate` checks YAML offline.
-- **Events** — `+events` writes periodic **snapshots** (view rows + summary), not one line per message.
+- **Events** — off by default; `+events` enables periodic **snapshots** (view rows + summary), not one line per message.
 - **Enrichment** — optional MaxMind/IPinfo MMDB and CIDR/CSV maps; shared enrichment cache with delve.
 
 ## Integration

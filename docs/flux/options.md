@@ -16,7 +16,7 @@ flux watch -r capture.pcap +window=30s +views=src,ede +limit=20
 flux watch -r capture.pcap +rate=tick +sort=rate
 ```
 
-Events:
+Events (default **off** — pass `+events` to enable NDJSON snapshots; see [events](events.md)):
 
 ```bash
 flux watch -r capture.pcap +events
