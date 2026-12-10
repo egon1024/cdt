@@ -8,8 +8,8 @@
 
 | Form | Effect |
 |------|--------|
-| `+events`, `+events=`, `+events=-` | NDJSON on stdout; no TUI or batch tables |
-| `+events=/path/to/file` | Snapshots to file; terminal behavior unchanged |
+| `+events`, `+events=`, `+events=-` | NDJSON on stdout; uses headless live capture (no ratatui) |
+| `+events=/path/to/file` | Snapshots to file; on a TTY the live TUI still runs |
 
 ## Snapshot shape
 

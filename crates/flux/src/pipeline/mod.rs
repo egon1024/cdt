@@ -112,7 +112,8 @@ pub fn run_watch(
         if use_tui {
             return run_live_tui(source, options, listeners, session_notices, &mut events);
         }
-        if options.no_tui {
+        // Headless live: explicit +no-tui, or +events to stdout (TUI and NDJSON do not mix).
+        if options.no_tui || options.events_to_stdout() {
             return live_batch::run_live_batch(
                 source,
                 options,
