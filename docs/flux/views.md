@@ -2,7 +2,7 @@
 
 ## Selecting views
 
-`+views=` accepts comma-separated names (`src`, `qtype`, `2` for qname level 2, `latency-src`, `client-asn`, `group:name`, …). The live TUI cycles views with number keys and letters documented in the `?` help overlay.
+`+views=` accepts comma-separated names (`src`, `qtype`, `2` for qname level 2, `latency-src`, `client-asn`, `group:name`, …). Default batch views are `src`, `qtype`, and qname level 2. The live TUI cycles views with letter keys and **`1`–`9`** for qname depth (plus `l` to type a level); there is no `+levels` flag.
 
 ## Rate column
 

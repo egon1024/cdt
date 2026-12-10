@@ -30,7 +30,6 @@ pub struct FluxOptions {
     pub queue_policy: QueuePolicy,
     pub mem_limit_bytes: Option<usize>,
     pub overload_policy: OverloadPolicy,
-    pub qname_levels: u8,
     pub batch_views: Vec<ViewId>,
     pub batch_limit: usize,
     /// Live TUI refresh rate (updates per second); default 1 Hz.
@@ -369,7 +368,6 @@ impl Default for FluxOptions {
             queue_policy: QueuePolicy::default(),
             mem_limit_bytes: None,
             overload_policy: OverloadPolicy::default(),
-            qname_levels: 3,
             batch_views: vec![ViewId::Sources, ViewId::Qtype, ViewId::QnameLevel(2)],
             batch_limit: 50,
             tui_hz: 1,
@@ -666,13 +664,6 @@ fn parse_plus_option(
                     name: key.into(),
                     detail: e,
                 })?;
-        }
-        "levels" => {
-            let v = require_value(key, value)?;
-            opts.qname_levels = v.parse().map_err(|_| OptionsError::InvalidValue {
-                name: key.into(),
-                detail: v.into(),
-            })?;
         }
         "views" => {
             let v = require_value(key, value)?;
@@ -1355,6 +1346,12 @@ mod tests {
     fn noevents_is_unknown_option() {
         let err = FluxOptions::parse(&["+noevents".into()]).unwrap_err();
         assert!(err.to_string().contains("+noevents"));
+    }
+
+    #[test]
+    fn levels_is_unknown_option() {
+        let err = FluxOptions::parse(&["+levels=3".into()]).unwrap_err();
+        assert!(err.to_string().contains("+levels"));
     }
 
     #[test]

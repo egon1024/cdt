@@ -18,7 +18,6 @@ pub fn watch_setting_option_keys() -> &'static [&'static str] {
         "queue",
         "mem",
         "overload",
-        "levels",
         "views",
         "limit",
         "tui-hz",
@@ -77,7 +76,6 @@ Window and timing:
 Views and output:
   +views=src,qtype,2     Views for TUI cycle, batch tables, and +events (default: src,qtype,2)
   +limit=N               Top-N rows per view (default: 50)
-  +levels=N              QName level depth for qname views (default: 3)
   +key-cap=N             Cap distinct keys with an \"other\" row (default: 50)
   +rate=window|tick      Rate column basis (default: window); TUI key R toggles live
   +sort=count|rate        Sort top-N by count or rate (default: count)

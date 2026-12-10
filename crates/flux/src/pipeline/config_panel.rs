@@ -170,7 +170,6 @@ pub fn format_config_lines(
     out.push(format!("  tui refresh {} Hz", options.tui_hz));
     out.push(format!("  batch table limit {}", options.batch_limit));
     out.push(format!("  key cap {}", options.key_cap));
-    out.push(format!("  default qname levels {}", options.qname_levels));
     out.push(format!("  events {:?}", events_label(&options.events)));
 
     out
