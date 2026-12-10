@@ -12,7 +12,7 @@ pub fn format_config_lines(
     effective_window_secs: Option<u64>,
     pipeline: &LivePipeline,
 ) -> Vec<String> {
-    let mut out = vec!["== Capture ==".into()];
+    let mut out = vec!["== Interfaces ==".into()];
     if listeners.is_empty() {
         out.push("  no listener specs".into());
     } else {
@@ -30,6 +30,9 @@ pub fn format_config_lines(
             out.push(format!("  {}{}{attach}", spec.iface, threads));
         }
     }
+
+    out.push(String::new());
+    out.push("== Capture ==".into());
     out.push(format!("  promisc {}", on_off(options.promisc)));
     if let Some(g) = fanout_group {
         out.push(format!("  PACKET_FANOUT group {g}"));
@@ -232,6 +235,15 @@ mod tests {
                 .iter()
                 .any(|l| l.contains("br0") && l.contains("attached"))
         );
+        let capture_idx = lines
+            .iter()
+            .position(|l| l == "== Capture ==")
+            .expect("capture section");
+        let iface_idx = lines
+            .iter()
+            .position(|l| l == "== Interfaces ==")
+            .expect("interfaces section");
+        assert!(iface_idx < capture_idx);
         assert!(lines.iter().any(|l| l.contains("flow threads")));
     }
 
