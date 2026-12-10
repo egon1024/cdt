@@ -2,7 +2,7 @@ mod common;
 
 use std::process::Command;
 
-use flux::options::{EventsMode, FluxOptions, OptionsError};
+use flux::options::{FluxOptions, OptionsError};
 use serde_json::Value;
 use tempfile::tempdir;
 
@@ -86,25 +86,9 @@ fn events_equals_and_dash_match_bare_events() {
 }
 
 #[test]
-fn noevents_last_wins_and_parsing() {
-    let o = FluxOptions::parse(&["+events".into(), "+noevents".into()]).unwrap();
-    assert_eq!(o.events, EventsMode::Off);
-    let o2 = FluxOptions::parse(&["+noevents".into(), "+events".into()]).unwrap();
-    assert!(matches!(o2.events, EventsMode::Stdout));
-
-    let dir = tempdir().unwrap();
-    common::regenerate_fixtures(dir.path());
-    let pcap = dir.path().join("udp-basic.pcap");
-    let out = flux(&[
-        "watch",
-        "-r",
-        pcap.to_str().unwrap(),
-        "+events",
-        "+noevents",
-    ]);
-    assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("==="));
-    assert!(ndjson_lines(&out.stdout).is_empty());
+fn noevents_is_rejected() {
+    let err = FluxOptions::parse(&["+noevents".into()]).unwrap_err();
+    assert!(err.to_string().contains("noevents"));
 }
 
 #[test]

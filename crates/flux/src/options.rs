@@ -704,9 +704,6 @@ fn parse_plus_option(
             Some("") | Some("-") => opts.events = EventsMode::Stdout,
             Some(path) => opts.events = EventsMode::File(path.to_string()),
         },
-        "noevents" => {
-            opts.events = EventsMode::Off;
-        }
         "events-interval" => {
             let v = require_value(key, value)?;
             let d = parse_duration_positive(v).map_err(|detail| OptionsError::InvalidValue {
@@ -1018,7 +1015,7 @@ fn is_flow_option_token(rest: &str) -> bool {
         | "queue" | "mem" | "overload" | "exclude-iface" | "tui-hz" | "events-interval" => {
             value.is_some()
         }
-        "promisc" | "no-tui" | "max-flow-threads" | "dedup" | "noevents" | "events" => true,
+        "promisc" | "no-tui" | "max-flow-threads" | "dedup" | "events" => true,
         "qr" => value.is_some_and(|v| parse_qr(v).is_ok()),
         _ => false,
     }
@@ -1349,11 +1346,15 @@ mod tests {
     }
 
     #[test]
-    fn noevents_and_events_interval_parse() {
-        let o = FluxOptions::parse(&["+noevents".into()]).unwrap();
-        assert_eq!(o.events, EventsMode::Off);
+    fn events_interval_parse() {
         let o = FluxOptions::parse(&["+events-interval=5s".into()]).unwrap();
         assert_eq!(o.events_interval, Some(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn noevents_is_unknown_option() {
+        let err = FluxOptions::parse(&["+noevents".into()]).unwrap_err();
+        assert!(err.to_string().contains("+noevents"));
     }
 
     #[test]

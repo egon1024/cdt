@@ -24,7 +24,6 @@ pub fn watch_setting_option_keys() -> &'static [&'static str] {
         "tui-hz",
         "events",
         "events-interval",
-        "noevents",
         "rate",
         "sort",
         "preset",
@@ -85,11 +84,10 @@ Views and output:
   +tui-hz=N              Live TUI refresh rate Hz (default: 1)
   +no-tui                Live batch tables on stdout (no ratatui)
 
-Events (NDJSON snapshots, not a per-message log):
+Events (NDJSON snapshots, not a per-message log; default: off):
   +events / +events= / +events=-
                         Write snapshots to stdout; suppress TUI and batch tables
   +events=PATH           Append snapshots to PATH; terminal output unchanged
-  +noevents              Turn events off (last +events / +noevents wins)
   +events-interval=DUR   Snapshot interval (default: 1s live; final only on replay)
 
 Filters and presets:

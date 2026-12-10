@@ -8,7 +8,8 @@
 |------|--------|
 | `+events`, `+events=`, `+events=-` | NDJSON on stdout; no TUI or batch tables |
 | `+events=/path/to/file` | Snapshots to file; terminal behavior unchanged |
-| `+noevents` | Turns events off (last wins vs `+events`) |
+
+Omit `+events` for the default (no NDJSON). There is no `+noevents` flag; turning events off means not passing `+events`.
 
 ## Snapshot shape
 

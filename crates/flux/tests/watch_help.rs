@@ -34,8 +34,8 @@ fn watch_long_help_has_grouped_headings() {
         assert!(help.contains(heading), "missing heading {heading}");
     }
     assert!(help.contains("+events"));
-    assert!(help.contains("+noevents"));
     assert!(help.contains("+events-interval"));
+    assert!(!help.contains("+noevents"));
 }
 
 #[test]

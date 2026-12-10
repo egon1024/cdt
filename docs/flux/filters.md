@@ -2,7 +2,7 @@
 
 ## Flag filters
 
-Observation fields become `+field=value` predicates. Multiple flags **AND** together; comma-separated values **OR** within one flag. Use `+no<field>` to negate (filter fields only — not `+noevents`).
+Observation fields become `+field=value` predicates. Multiple flags **AND** together; comma-separated values **OR** within one flag. Use `+no<field>` to negate filter fields only (`+events` is a separate watch option, not a filter).
 
 ```bash
 FX=/tmp/flux-fixtures
