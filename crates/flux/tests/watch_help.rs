@@ -23,19 +23,22 @@ fn watch_long_help_has_grouped_headings() {
     assert!(out.status.success());
     let help = String::from_utf8_lossy(&out.stdout);
     for heading in [
-        "Capture and listeners:",
-        "Window and timing:",
-        "Views and output:",
-        "Events",
-        "Filters and presets:",
-        "Enrichment:",
-        "Tuning and overload:",
+        "FEATURE GUIDE",
+        "CAPTURE AND LISTENERS",
+        "ROLLING WINDOWS AND TIME",
+        "EVENT SNAPSHOTS",
+        "DETAILED OPTIONS REFERENCE",
+        "Capture and listeners",
+        "Pipeline tuning and overload",
     ] {
         assert!(help.contains(heading), "missing heading {heading}");
     }
     assert!(help.contains("+events"));
     assert!(help.contains("+events-interval"));
-    assert!(!help.contains("+noevents"));
+    assert!(
+        !help.lines().any(|l| l.trim_start().starts_with("+noevents")),
+        "must not document +noevents as an option"
+    );
 }
 
 #[test]
@@ -44,7 +47,8 @@ fn watch_short_help_omits_option_reference() {
     let out = Command::new(bin).args(["watch", "-h"]).output().unwrap();
     assert!(out.status.success());
     let help = String::from_utf8_lossy(&out.stdout);
-    assert!(!help.contains("Tuning and overload:"));
+    assert!(!help.contains("FEATURE GUIDE"));
+    assert!(!help.contains("DETAILED OPTIONS REFERENCE"));
     assert!(
         help.contains("--help"),
         "short help should point to --help: {help}"
@@ -87,7 +91,8 @@ fn man_pages_generate_flux() {
     assert!(watch.contains("+events"));
     assert!(watch.contains("Events"));
     assert!(watch.contains("Input modes"));
-    assert!(watch.contains("Operating notes"));
+    assert!(watch.contains(".SH CAPTURE AND LISTENERS"));
+    assert!(watch.contains(".SH EVENT SNAPSHOTS"));
     assert!(watch.contains(".SH SEE ALSO"));
     let validate = std::fs::read_to_string(out_dir.join("flux-validate.1")).expect("flux-validate.1");
     assert!(validate.contains("saved flux filter YAML"));

@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 
-use crate::watch_options_help::WATCH_OPTIONS_HELP;
+use crate::watch_options_help::{WATCH_FEATURES_GUIDE, WATCH_OPTIONS_HELP};
 
 const FLUX_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/flux-long-about.txt");
 const FLUX_WATCH_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/watch-long-about.txt");
@@ -39,6 +39,7 @@ pub enum Command {
     #[command(
         about = "Observe live DNS traffic or replay a capture file",
         long_about = FLUX_WATCH_LONG_ABOUT,
+        before_long_help = WATCH_FEATURES_GUIDE,
         after_long_help = WATCH_OPTIONS_HELP
     )]
     Watch(WatchArgs),

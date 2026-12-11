@@ -1,0 +1,162 @@
+.SH CAPTURE AND LISTENERS
+flux watch reads DNS from live interfaces or from a pcap/pcapng file. Live capture
+is Linux-only and requires \fBCAP_NET_RAW\fR (typically \fBsudo\fR). Replay works
+on any platform build that includes the flux binary.
+.PP
+Live and replay are mutually exclusive: pass \fB\-i\fR for capture sockets or
+\fB\-r\fR for a file, never both. Decoding honors \fB+port=\fR (default 53) and
+\fB+family=\fR (default auto). Non-DNS traffic is discarded before counting.
+.TP
+\fB\-i \fIIFACE\fR[, \fIIFACE\fR...]
+Attach \fBAF_PACKET\fR listeners on named interfaces. The form
+\fIeth0\fR\fB:threads=\fIN\fR sets per-interface \fBPACKET_FANOUT\fR threads when
+the kernel supports fanout (see tuning below).
+.RS
+.IP \(bu 3
+Omit \fB\-i\fR to capture every interface that is \fIup\fR, including
+loopback, minus any \fB+exclude\-iface\fR glob matches.
+.IP \(bu 3
+Startup prints the resolved listener list on stderr
+(\fBflux: opened interfaces:\fR ...).
+.RE
+.TP
+\fB\-r \fIFILE\fR
+Replay mode. \fIFILE\fR may be \fB\-\fR for stdin. Unless you set
+\fB+window=\fR explicitly, replay uses \fB+window=all\fR so one run summarizes the
+entire capture timeline.
+.TP
+\fB+exclude\-iface=\fIGLOB\fR
+Repeatable. Excludes interface names from the default attach set when \fB\-i\fR is
+omitted (for example \fBdocker*\fR, \fBveth*\fR).
+.TP
+\fB+promisc\fR
+Request promiscuous mode on live listeners (common on physical tap ports).
+.TP
+\fB+port=\fILIST\fR
+Comma-separated UDP/TCP ports treated as DNS (default \fB53\fR).
+.TP
+\fB+family=auto|v4|v6|both\fR
+IP address families to decode. \fB\-4\fR and \fB\-6\fR are aliases for
+\fB+family=v4\fR and \fB+family=v6\fR.
+.SH ROLLING WINDOWS AND TIME
+Aggregation uses one-second \fIslices\fR keyed by packet timestamp. A rolling
+\fB+window=\fR (default \fB30s\fR on live capture) drops slices older than the
+window, so tables describe \fIrecent\fR traffic rather than all-time totals.
+.PP
+Replay defaults to retaining the full capture (\fB+window=all\fR). Use an explicit
+window on replay to study a sliding interval inside a long pcap.
+.TP
+\fB+window=\fIDURATION|all\fR
+Rolling retention for slices. Examples: \fB30s\fR, \fB5m\fR, \fBall\fR.
+.TP
+\fB+late\-grace=\fIDURATION\fR
+After sealing a slice, wait this long before applying \fB+late=\fR (default
+\fB250ms\fR).
+.TP
+\fB+late=correct|drop\fR
+Whether records arriving after seal adjust counts (\fBcorrect\fR) or are dropped.
+.TP
+\fB+start=\fISECS\fR, \fB+end=\fISECS\fR
+Replay-only inclusive bounds using capture unix timestamps.
+.SH VIEWS, TABLES, AND THE TUI
+A \fIview\fR is one breakdown dimension (sources, qtypes, qname labels, rcodes,
+EDE, latency histograms, enrichment keys, custom map groups). \fB+views=\fR selects
+which views appear in the TUI, batch stdout, and NDJSON events.
+.PP
+On a terminal, live capture uses a ratatui dashboard unless NDJSON is configured
+on stdout. Press \fB?\fR for help, \fBf\fR for filters, \fBR\fR to toggle rate
+mode, and \fB1\fR\fB\-\fB9\fR for qname depth. \fB+no\-tui\fR forces plain tables
+during live capture.
+.TP
+\fB+views=\fILIST\fR
+Comma-separated view names. Defaults: \fBsrc\fR, \fBqtype\fR, \fB2\fR (qname
+level 2). See docs/flux/views.md for the full name list.
+.TP
+\fB+limit=\fIN\fR
+Maximum data rows per view (default \fB50\fR).
+.TP
+\fB+key\-cap=\fIN\fR
+Stop admitting new distinct keys; additional traffic rolls into an
+\fIother\fR row (default \fB50\fR).
+.TP
+\fB+rate=window|tick\fR
+Rate column basis: count divided by effective window seconds (\fBwindow\fR), or
+delta since the last refresh/snapshot (\fBtick\fR).
+.TP
+\fB+sort=count|rate\fR
+Sort order for top-\fIN\fR rows.
+.TP
+\fB+tui\-hz=\fIN\fR
+Live TUI refresh rate in hertz (default \fB1\fR).
+.TP
+\fB+no\-tui\fR
+Headless live capture: print batch tables on stdout instead of the TUI.
+.SH FILTERS AND PRESETS
+Filters restrict which observations enter the aggregator. They do not change
+which interfaces are open. Multiple CLI filter flags combine with logical AND;
+comma-separated values on one flag OR together.
+.PP
+\fB+preset=\fR loads built-in bundles. \fB+filter=\fR loads YAML from
+\fB$XDG_CONFIG_HOME/cdt/flux/filters/\fR. Validate files with
+\fBflux validate\fR before production use.
+.TP
+\fB+qr=query|response|both\fR
+Whether queries, responses, or both contribute to counts. Latency views often
+need responses (\fB+qr=both\fR with pairing enabled).
+.TP
+\fB+initiator=\fR, \fB+responder=\fR, \fB+src=\fR, \fB+dst=\fR
+Endpoint predicates (IP, CIDR, or names resolved at startup).
+.TP
+\fB+field=value\fR, \fB+no\fIfield\fR
+Observation predicates on decoded DNS fields (qname, rcode, latency, EDE, ...).
+.SH PAIRING, LATENCY, AND FLOW
+\fB+pairing=on\fR matches queries to responses and enables latency-* views and
+\fB+latency>\fR filters. Pairing requires response traffic in the capture.
+\fB+defrag=\fR and \fB+tcp=\fR control UDP fragment reassembly and TCP DNS framing
+before pairing.
+.TP
+\fB+pairing=on|off\fR, \fB+pair\-timeout=\fIDURATION\fR, \fB+pair\-max=\fIN\fR
+Pairing controls and table limits.
+.TP
+\fB+flow\-threads=\fIN\fR, \fB+flow\-buckets=\fIN\fR, \fB+max\-flow\-threads=\fIN\fR
+Shard flow state across threads on busy mirrors.
+.TP
+\fB+dedup\fR, \fB+dedup\-window=\fIDURATION\fR
+Optional fingerprint deduplication when the same query appears on multiple
+listeners.
+.SH ENRICHMENT
+Optional MaxMind/IPinfo MMDB files (\fB+asn\-db=\fR, \fB+geo\-db=\fR) and
+DNSConduit-style maps (\fB+cidr\-map=\fR, \fB+csv\-map=\fR) decorate addresses
+before views are computed. Without databases, enrichment views remain empty
+unless you set \fB+enrich\-miss\-default=\fR.
+.TP
+\fB+enrich\-cache=on|off\fR
+Share lookup results through the CDT enrichment cache (default on).
+.SH EVENT SNAPSHOTS
+Events are \fIoff\fR unless \fB+events\fR is set. flux emits periodic \fBNDJSON\fR
+\fIsnapshots\fR of view tables and summary counters — not one JSON line per DNS
+message. stderr remains diagnostics; stdout carries snapshots when using
+\fB+events\fR, \fB+events=\fR, or \fB+events=\-\fR.
+.TP
+\fB+events\fR, \fB+events=\fR, \fB+events=\-\fR
+Write snapshots to stdout. Disables the TUI and batch tables on live capture.
+.TP
+\fB+events=\fIPATH\fR
+Append snapshots to \fIPATH\fR while leaving terminal output unchanged on a TTY.
+.TP
+\fB+events\-interval=\fIDURATION\fR
+Live default \fB1s\fR. Replay writes a final snapshot unless an interval is set.
+.SH OVERLOAD AND PERFORMANCE
+\fB+workers=\fR and \fB+queue=\fR scale parsing. \fB+mem=\fR sets a memory budget;
+\fB+overload=\fR chooses \fBshrink\fR, \fBdrop\fR, \fBsample\fR, or \fBcompact\fR
+when pressure exceeds the budget. Indicators appear in the TUI, stderr status, and
+event summaries.
+.TP
+\fB+workers=\fIN\fR, \fB+queue=block|drop\fR
+Parse worker pool size and back-pressure policy.
+.TP
+\fB+mem=\fILIMIT\fR, \fB+overload=shrink|drop|sample|compact\fR
+Memory ceiling and degradation policy.
+.TP
+\fB+defrag=on|off\fR, \fB+tcp=off|simple|full\fR
+UDP defragmentation and TCP DNS stream handling.

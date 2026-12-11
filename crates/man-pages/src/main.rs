@@ -21,6 +21,7 @@ fn main() {
     let flux_cmd = flux::Cli::command();
     clap_mangen::generate_to(flux_cmd, &out_dir).expect("generate flux.1");
     enrich_flux_man_pages(&out_dir);
+    insert_flux_watch_feature_sections(&out_dir.join("flux-watch.1"));
 }
 
 fn enrich_flux_man_pages(out_dir: &std::path::Path) {
@@ -47,6 +48,24 @@ docs/flux/views.md (view names and TUI keys),\n\
 .BR flux (1),\n\
 docs/flux/filters.md (saved filters and presets)\n",
     );
+}
+
+fn insert_flux_watch_feature_sections(path: &std::path::Path) {
+    let Ok(mut content) = fs::read_to_string(path) else {
+        return;
+    };
+    if content.contains(".SH CAPTURE AND LISTENERS") {
+        return;
+    }
+    let Some(pos) = content.find(".SH OPTIONS") else {
+        return;
+    };
+    let mut block = flux::WATCH_MAN_SECTIONS_ROFF.to_string();
+    if !block.ends_with('\n') {
+        block.push('\n');
+    }
+    content.insert_str(pos, &block);
+    let _ = fs::write(path, content);
 }
 
 fn insert_section_before_version(path: &std::path::Path, section: &str) {

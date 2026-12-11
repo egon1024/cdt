@@ -21,8 +21,9 @@ Installed packages ship `man flux`, `man flux-watch`, and `man flux-validate`, p
 
 | Guide | Contents |
 |-------|----------|
+| [Feature guide](flux/feature-guide.md) | What each subsystem does (help/man narrative) |
 | [Concepts](flux/concepts.md) | Pipeline model, windows, snapshots vs pcaps |
-| [Options reference](flux/options.md) | `+` flags (same text as `flux watch --help`) |
+| [Options reference](flux/options.md) | `+` flags with section intros and examples |
 | [Filters and presets](flux/filters.md) | Flags, saved YAML, `flux validate` |
 | [Views and keys](flux/views.md) | View list, rate modes, TUI keys |
 | [Events](flux/events.md) | NDJSON snapshot lines, cadence, stability |

@@ -2,11 +2,13 @@
 
 `flux watch` takes GNU-style `-i` / `-r` switches plus trailing **dig-style** `+options`. There is no `flux watch --window=30s`; use `+window=30s`.
 
+- **New operators:** start with the [feature guide](feature-guide.md), then return here for syntax.
 - Short usage: `flux watch -h` (synopsis only).
-- Full reference: `flux watch --help` (same text as **flux-watch(1)** DESCRIPTION and OPTIONS REFERENCE).
-- Narrative guides: [concepts](concepts.md), [capture](capture.md), [views](views.md), [events](events.md), [filters](filters.md), [enrichment](enrichment.md), [listeners](listeners.md).
+- Full text: `flux watch --help` — **FEATURE GUIDE**, narrative DESCRIPTION, **DETAILED OPTIONS REFERENCE**, same material as **flux-watch(1)** (including troff sections *CAPTURE AND LISTENERS*, *EVENT SNAPSHOTS*, and others with multi-line `.TP` entries per flag).
 
-The sections below explain what each group of options controls and how they interact. Defaults match the embedded reference in `flux watch --help`.
+Source files in the repo: `docs/flux/man/watch-features-guide.txt`, `watch-options-detailed.txt`, `watch-sections.roff`.
+
+The sections below combine feature explanations with flags and examples. For every parser key and default in one place, scroll to **DETAILED OPTIONS REFERENCE** in `flux watch --help`.
 
 ## Address family and ports
 

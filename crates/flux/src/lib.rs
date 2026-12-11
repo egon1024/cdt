@@ -20,4 +20,6 @@ pub mod watch_options_help;
 pub mod window;
 
 pub use args::Cli;
-pub use watch_options_help::WATCH_OPTIONS_HELP;
+pub use watch_options_help::{
+    WATCH_FEATURES_GUIDE, WATCH_MAN_SECTIONS_ROFF, WATCH_OPTIONS_HELP,
+};
