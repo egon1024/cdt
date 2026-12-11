@@ -292,9 +292,10 @@ fn iface_ifindex(iface: &str) -> Result<i32, LiveCaptureError> {
         .map_err(|_| LiveCaptureError::Interface(format!("invalid ifindex for {iface}")))
 }
 
-/// Classic BPF: UDP or TCP port 53, or IPv4/IPv6 fragments.
+/// Kernel classic BPF for DNS ports and IP fragments (cdt issue #80).
+///
+/// v1: not implemented — `+port=` is applied in userspace in `parse_l3`.
 fn attach_dns_bpf(fd: RawFd) -> Result<(), LiveCaptureError> {
-    // Minimal program accepting all traffic in phase 1; port filter applied in userspace.
     let _ = fd;
     Ok(())
 }

@@ -21,7 +21,7 @@ Replay never starts the ratatui TUI. Output is batch tables on stdout (unless `+
 
 ## Live capture (Linux)
 
-Live mode attaches `AF_PACKET` listeners on selected interfaces, decodes DNS, and updates the aggregator on every frame.
+Live mode attaches `AF_PACKET` listeners on selected interfaces, decodes frames, applies `+port=` in **userspace** after L2–L4 decode (there is no kernel BPF filter in v1), and updates the aggregator on counted DNS observations.
 
 ```bash
 cargo build -p flux

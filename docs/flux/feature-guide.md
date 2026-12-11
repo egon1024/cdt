@@ -6,7 +6,7 @@ Settings use dig-style `+flags` (for example `+window=30s`), not GNU `--long-opt
 
 ## Capture and listeners
 
-`flux watch` needs a packet source: live Linux interfaces (`-i`) or a capture file (`-r`). It decodes Ethernet or IP frames, finds DNS on UDP/TCP ports (`+port=`), and hands messages to the aggregation pipeline. You cannot combine `-i` and `-r`.
+`flux watch` needs a packet source: live Linux interfaces (`-i`) or a capture file (`-r`). It decodes Ethernet or IP frames, selects traffic on UDP/TCP `+port=` after decode in userspace (live capture does not use a kernel BPF filter in v1), and hands DNS messages to the aggregation pipeline. You cannot combine `-i` and `-r`.
 
 Live capture uses `AF_PACKET`. You need `CAP_NET_RAW` or root. If you omit `-i`, flux attaches every interface that is up (including loopback) except names matched by `+exclude-iface`. On mirrors with many bridge ports, narrow `-i` or exclude `docker*` / `veth*` interfaces to avoid duplicate work.
 
