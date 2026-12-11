@@ -45,11 +45,18 @@ pub enum PipelineError {
     Options(#[from] crate::options::OptionsError),
 }
 
+/// Live capture uses the ratatui TUI only when stdout is a TTY, `+events` is not
+/// writing NDJSON to stdout, and `+no-tui` is unset. Every other live path uses
+/// headless `live_batch` (including `+events` with stdout redirected).
+pub fn live_watch_wants_tui(options: &FluxOptions, stdout_is_tty: bool) -> bool {
+    stdout_is_tty && !options.events_to_stdout() && !options.no_tui
+}
+
 pub fn run_watch(
     interfaces: Vec<String>,
     read_file: Option<&str>,
     mut options: FluxOptions,
-    use_tui: bool,
+    want_tui: bool,
 ) -> Result<(), PipelineError> {
     if let Some(path) = read_file {
         if !options.options_overrode_window() {
@@ -71,7 +78,7 @@ pub fn run_watch(
         let out = replay_file(path, &options, &mut events)?;
         // Pcap replay always prints batch tables; a TTY must not suppress output (G2 lab).
         // `+events` to stdout suppresses tables and emits NDJSON only.
-        let _ = use_tui;
+        let _ = want_tui;
         if !out.is_empty() {
             print!("{out}");
         }
@@ -109,30 +116,23 @@ pub fn run_watch(
         }
         let source = live_capture::LivePacketSource::open(&listeners, &options)
             .map_err(PipelineError::Live)?;
-        if use_tui {
+        if want_tui {
             return run_live_tui(source, options, listeners, session_notices, &mut events);
         }
-        // Headless live: explicit +no-tui, or +events to stdout (TUI and NDJSON do not mix).
-        if options.no_tui || options.events_to_stdout() {
-            return live_batch::run_live_batch(
-                source,
-                options,
-                listeners,
-                session_notices,
-                &mut events,
-            );
-        }
-        Err(PipelineError::Config(
-            "live capture requires a TTY; use +no-tui for batch output or -r for file replay"
-                .into(),
-        ))
+        live_batch::run_live_batch(
+            source,
+            options,
+            listeners,
+            session_notices,
+            &mut events,
+        )
     }
 
     #[cfg(not(target_os = "linux"))]
     {
         let _ = interfaces;
         let _ = options;
-        let _ = use_tui;
+        let _ = want_tui;
         Err(PipelineError::Config(
             "flux watch: live capture requires Linux (omit -i to list all up interfaces, \
              +exclude-iface, multi-listener capture); use -r for replay on this host"
@@ -161,5 +161,31 @@ fn run_live_tui(
     {
         let _ = (source, options);
         Err(PipelineError::Config("TUI disabled".into()))
+    }
+}
+
+#[cfg(test)]
+mod live_dispatch_tests {
+    use super::live_watch_wants_tui;
+    use crate::options::FluxOptions;
+
+    #[test]
+    fn events_to_stdout_never_wants_tui_even_on_tty() {
+        let o = FluxOptions::parse(&["+events".into()]).unwrap();
+        assert!(!live_watch_wants_tui(&o, true));
+        assert!(!live_watch_wants_tui(&o, false));
+    }
+
+    #[test]
+    fn redirected_stdout_without_events_still_wants_tui_when_options_default() {
+        let o = FluxOptions::default();
+        assert!(!live_watch_wants_tui(&o, false));
+        assert!(live_watch_wants_tui(&o, true));
+    }
+
+    #[test]
+    fn no_tui_disables_tui() {
+        let o = FluxOptions::parse(&["+no-tui".into()]).unwrap();
+        assert!(!live_watch_wants_tui(&o, true));
     }
 }
