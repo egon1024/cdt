@@ -1,0 +1,38 @@
+flux watch ingests DNS traffic from Linux live capture or from a pcap/pcapng
+replay, decodes it through the flux pipeline (flow tracking, optional pairing,
+enrichment, filters), and maintains rolling one-second slices inside +window.
+From that state it renders top-N views: the interactive TUI on a terminal,
+fixed-width batch tables, and/or NDJSON snapshots when +events is enabled.
+
+Input modes (choose exactly one):
+  -i IFACE[,IFACE…]   Live capture. Requires CAP_NET_RAW (or root) on Linux.
+                      Omit -i to attach all interfaces that are up, minus
+                      +exclude-iface globs. Per-interface fanout threads use
+                      eth0:threads=N when the kernel supports PACKET_FANOUT.
+  -r FILE             Offline replay. Default +window is all (one summary over
+                      the whole capture) unless you set +window=30s etc.
+                      Use - for stdin. -i and -r cannot be combined.
+
+Output modes:
+  Interactive TUI    Default on a TTY when +events is not writing NDJSON to
+                     stdout. Keys cycle views (? help, f filter picker, R rate
+                     mode). Refresh rate is +tui-hz (default 1 Hz).
+  Batch tables       Non-TTY stdout, +no-tui, or +events to stdout/+events=
+                     (headless live). Tables print on stdout; stderr carries
+                     status.
+  Event snapshots    Opt-in via +events. Each snapshot includes view rows and
+                     a summary line sharing seq/ts; a final complete line ends
+                     the run. This is not a per-message log — see docs/flux/events.md.
+
+Filters combine as AND across +field flags; comma lists OR within one field.
+Use +preset= or +filter= for saved YAML; run flux validate before deploy.
+
+Operating notes:
+  Progress, overload policy, listener attachment, and enrichment warnings go to
+  stderr so stdout stays pipe-clean for +events.
+  Replay is deterministic for a given pcap and options; developer fixtures come
+  from: cargo run -p flux --example make-fixtures -- /tmp/flux-fixtures
+  Typical suite flow: tcpdump -w, flux watch -r, delve trace for odd qnames.
+
+The OPTIONS REFERENCE below lists every + flag with defaults (same text as
+docs/flux/options.md and flux watch --help).

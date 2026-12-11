@@ -15,7 +15,7 @@ flux watch -r $FX/udp-basic.pcap +events | jq -c .event
 sudo flux watch -i lo                    # live TUI (Linux, CAP_NET_RAW)
 ```
 
-Installed packages ship `man flux` and this guide at `/usr/share/doc/cdt/docs/flux.md`.
+Installed packages ship `man flux`, `man flux-watch`, and `man flux-validate`, plus this guide at `/usr/share/doc/cdt/docs/flux.md`. The man pages use the same option reference as `flux watch --help`, with longer DESCRIPTION sections sourced from `docs/flux/man/*.txt` in the repository.
 
 ## Documentation
 

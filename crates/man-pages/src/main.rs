@@ -20,4 +20,47 @@ fn main() {
 
     let flux_cmd = flux::Cli::command();
     clap_mangen::generate_to(flux_cmd, &out_dir).expect("generate flux.1");
+    enrich_flux_man_pages(&out_dir);
+}
+
+fn enrich_flux_man_pages(out_dir: &std::path::Path) {
+    insert_section_before_version(
+        &out_dir.join("flux.1"),
+        ".SH SEE ALSO\n\
+.BR flux-watch (1),\n\
+.BR flux-validate (1),\n\
+.BR delve (1),\n\
+.BR tcpdump (8)\n\n\
+Documentation tree: docs/flux.md and docs/flux/\n",
+    );
+    insert_section_before_version(
+        &out_dir.join("flux-watch.1"),
+        ".SH SEE ALSO\n\
+.BR flux (1),\n\
+docs/flux/events.md (NDJSON snapshots),\n\
+docs/flux/views.md (view names and TUI keys),\n\
+.BR delve-trace (1)\n",
+    );
+    insert_section_before_version(
+        &out_dir.join("flux-validate.1"),
+        ".SH SEE ALSO\n\
+.BR flux (1),\n\
+docs/flux/filters.md (saved filters and presets)\n",
+    );
+}
+
+fn insert_section_before_version(path: &std::path::Path, section: &str) {
+    let Ok(mut content) = fs::read_to_string(path) else {
+        return;
+    };
+    if content.contains(".SH SEE ALSO") {
+        return;
+    }
+    if let Some(pos) = content.find(".SH VERSION") {
+        content.insert_str(pos, section);
+    } else {
+        content.push('\n');
+        content.push_str(section);
+    }
+    let _ = fs::write(path, content);
 }

@@ -57,7 +57,7 @@ fn flux_top_level_help_points_at_docs() {
     let out = Command::new(bin).arg("--help").output().unwrap();
     let help = String::from_utf8_lossy(&out.stdout);
     assert!(help.contains("docs/flux.md"));
-    assert!(help.contains("flux(1)"));
+    assert!(help.contains("flux-watch(1)"));
 }
 
 #[test]
@@ -78,7 +78,18 @@ fn man_pages_generate_flux() {
     let top = std::fs::read_to_string(out_dir.join("flux.1")).expect("flux.1");
     assert!(top.contains("watch"));
     assert!(top.contains("validate"));
+    assert!(
+        top.contains("not record one line per DNS message"),
+        "flux.1 DESCRIPTION should include narrative prose"
+    );
+    assert!(top.contains(".SH SEE ALSO"));
     let watch = std::fs::read_to_string(out_dir.join("flux-watch.1")).expect("flux-watch.1");
     assert!(watch.contains("+events"));
     assert!(watch.contains("Events"));
+    assert!(watch.contains("Input modes"));
+    assert!(watch.contains("Operating notes"));
+    assert!(watch.contains(".SH SEE ALSO"));
+    let validate = std::fs::read_to_string(out_dir.join("flux-validate.1")).expect("flux-validate.1");
+    assert!(validate.contains("saved flux filter YAML"));
+    assert!(validate.contains(".SH SEE ALSO"));
 }

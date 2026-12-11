@@ -1,0 +1,20 @@
+flux is a DNS traffic observer for operators who need dnstop-style visibility
+with modern aggregation: rolling time windows, dig-style filters, query/response
+pairing and latency, optional ASN/geo enrichment, and periodic NDJSON snapshots
+when automation needs structured output.
+
+flux answers “who is querying what, how much, and how fast?” on live interfaces
+or from pcap replays. It does not record one line per DNS message on the hot
+path. When you need a full wire archive, capture pcaps (tcpdump, tshark, …)
+and use flux watch -r for statistics over that capture, or inspect packets
+directly. When you need delegation-path diagnosis, use delve trace.
+
+Subcommands:
+  watch     Observe live traffic (-i) or replay a file (-r). Settings are
+            trailing dig-style +options, not GNU long options.
+  validate  Parse saved filter YAML offline and report file/line errors.
+
+Installed bundles ship a longer guide at /usr/share/doc/cdt/docs/flux.md (or
+docs/flux.md in source trees). Diagnostics and capture notices go to stderr;
+human tables, the ratatui TUI, or NDJSON event snapshots use stdout depending
+on mode (see flux watch(1)).

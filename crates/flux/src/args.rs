@@ -2,6 +2,10 @@ use clap::{Parser, Subcommand};
 
 use crate::watch_options_help::WATCH_OPTIONS_HELP;
 
+const FLUX_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/flux-long-about.txt");
+const FLUX_WATCH_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/watch-long-about.txt");
+const FLUX_VALIDATE_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/validate-long-about.txt");
+
 #[cfg(target_os = "linux")]
 const FLUX_LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
@@ -20,8 +24,10 @@ const FLUX_LONG_VERSION: &str = concat!(
     version,
     long_version = FLUX_LONG_VERSION,
     about = "Live DNS traffic observer",
+    long_about = FLUX_LONG_ABOUT,
     after_long_help = "Full guide: /usr/share/doc/cdt/docs/flux.md (or docs/flux.md in source tarballs).\n\
-See also: flux(1)."
+Topic guides under docs/flux/: concepts, options, filters, views, events, capture, enrichment, listeners.\n\
+See also: flux-watch(1), flux-validate(1)."
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -30,19 +36,20 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Observe live traffic or replay a capture file
+    #[command(
+        about = "Observe live DNS traffic or replay a capture file",
+        long_about = FLUX_WATCH_LONG_ABOUT,
+        after_long_help = WATCH_OPTIONS_HELP
+    )]
     Watch(WatchArgs),
-    /// Validate saved filter and data-source files
+    #[command(
+        about = "Validate saved filter YAML offline",
+        long_about = FLUX_VALIDATE_LONG_ABOUT
+    )]
     Validate(ValidateArgs),
 }
 
 #[derive(Debug, Parser)]
-#[command(
-    about = "Observe live DNS traffic or replay a capture file",
-    long_about = "Observe live DNS traffic or replay a capture file.\n\
-Trailing arguments use dig-style +options (see below), not GNU --long-options.",
-    after_long_help = WATCH_OPTIONS_HELP
-)]
 pub struct WatchArgs {
     /// Network interface(s) for live capture (`eth0,lo`, or `eth0:threads=4`). Omit `-i` to
     /// capture every interface that is up (including loopback), minus any `+exclude-iface` match.
@@ -60,7 +67,7 @@ pub struct WatchArgs {
 
 #[derive(Debug, Parser)]
 pub struct ValidateArgs {
-    /// Filter or data-source files to validate
+    /// Filter or data-source YAML paths (one or more)
     pub files: Vec<String>,
 }
 
