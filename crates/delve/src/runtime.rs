@@ -471,6 +471,7 @@ mod degradation_tests {
 
     #[test]
     fn default_session_prefers_delve_session_env() {
+        let _guard = crate::default_session::test_env_session_lock();
         let dir = tempfile::tempdir().expect("tempdir");
         let paths = DelvePaths::from_root(dir.path());
         let runtime = Runtime::open(paths);
@@ -481,13 +482,15 @@ mod degradation_tests {
         let newer = runtime
             .save_session(&empty_tree("2026-08-25T01:00:00Z"), &request, false)
             .expect("newer");
+        assert_ne!(older, newer, "saved sessions need distinct ids");
 
         unsafe {
             std::env::set_var(crate::default_session::DELVE_SESSION_ENV, &older);
         }
 
-        assert_eq!(runtime.default_session_id().expect("default"), older);
-        assert_ne!(runtime.default_session_id().expect("default"), newer);
+        let default_id = runtime.default_session_id().expect("default");
+        assert_eq!(default_id, older);
+        assert_ne!(default_id, newer);
 
         unsafe {
             std::env::remove_var(crate::default_session::DELVE_SESSION_ENV);
@@ -496,6 +499,7 @@ mod degradation_tests {
 
     #[test]
     fn stale_delve_session_falls_through_to_most_recently_modified() {
+        let _guard = crate::default_session::test_env_session_lock();
         let dir = tempfile::tempdir().expect("tempdir");
         let paths = DelvePaths::from_root(dir.path());
         let runtime = Runtime::open(paths);
@@ -520,6 +524,7 @@ mod degradation_tests {
 
     #[test]
     fn stale_delve_session_without_sessions_errors() {
+        let _guard = crate::default_session::test_env_session_lock();
         let dir = tempfile::tempdir().expect("tempdir");
         let paths = DelvePaths::from_root(dir.path());
         let runtime = Runtime::open(paths);

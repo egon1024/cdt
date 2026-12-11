@@ -19,6 +19,7 @@ a hub page at `docs/<tool>.md`, with deeper pages under `docs/<tool>/` when need
 |---------|--------|-----------------|
 | Bundle meta | `cdt` | [docs/cdt.md](docs/cdt.md) |
 | Delegation tracer | `delve` | [docs/delve.md](docs/delve.md) ([concepts](docs/delve/concepts.md), [reference](docs/delve/reference.md), …) · [release notes](docs/release-notes/delve.md) |
+| DNS traffic observer | `flux` | [docs/flux.md](docs/flux.md) ([concepts](docs/flux/concepts.md), [events](docs/flux/events.md), …) · [release notes](docs/release-notes/flux.md) |
 
 ```bash
 cargo run -p delve -- trace example.com
@@ -31,6 +32,7 @@ cargo run -p cdt -- version
 - `docs/` — per-utility documentation (Markdown hub + optional sub-guides)
 - `crates/cdt` — `cdt` bundle meta utility
 - `crates/delve` — `delve` CLI binary
+- `crates/flux` — `flux` live DNS observer
 - `crates/dns-core` — shared DNS primitives (wire format, EDNS/EDE/NSID)
 - `crates/dns-resolve` — iterative delegation tracing
 - `crates/dns-cache` — TTL-aware response cache (used by delve)
