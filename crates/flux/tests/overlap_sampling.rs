@@ -16,7 +16,7 @@ fn duplicated_replay_always_reports_overlap() {
             .args(["watch", "-r", pcap.to_str().unwrap(), "+views=iface"])
             .output()
             .expect("flux");
-        assert!(out.status.success());
+        common::assert_success(&out, "dup-two-iface replay");
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stdout.contains("br0 × v0: 100%"), "{stdout}");

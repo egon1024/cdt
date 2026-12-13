@@ -26,7 +26,8 @@ fn batch_rate_window_and_tick_differ() {
         "+rate=window",
     ]);
     let tick = flux_run(&["watch", "-r", p, "+window=30s", "+views=src", "+rate=tick"]);
-    assert!(window.status.success() && tick.status.success());
+    common::assert_success(&window, "+rate=window");
+    common::assert_success(&tick, "+rate=tick");
     let w = String::from_utf8_lossy(&window.stdout);
     let t = String::from_utf8_lossy(&tick.stdout);
     assert!(w.contains("Rate"));
@@ -50,11 +51,7 @@ fn replay_window_15s_pairing_off_matches_steady_qps() {
         "+rate=window",
         "+views=src",
     ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    common::assert_success(&out, "+window=15s");
     let text = String::from_utf8_lossy(&out.stdout);
     let counted = extract_counted(&text);
     assert_eq!(
@@ -78,11 +75,7 @@ fn replay_window_15s_pairing_off_matches_steady_qps() {
         "+rate=window",
         "+views=src",
     ]);
-    assert!(
-        all.status.success(),
-        "{}",
-        String::from_utf8_lossy(&all.stderr)
-    );
+    common::assert_success(&all, "+window=all");
     let all_text = String::from_utf8_lossy(&all.stdout);
     let row_all = all_text
         .lines()

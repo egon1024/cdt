@@ -80,7 +80,7 @@ fn overlap_table_in_replay_status() {
         "+window=all",
         "+views=iface",
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "duplicate replay");
     let combined = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -101,7 +101,7 @@ fn vlan_view_and_filter() {
         "+views=vlan",
         "+window=all",
     ]);
-    assert!(all.status.success());
+    common::assert_success(&all, "vlan all");
     let text = String::from_utf8_lossy(&all.stdout);
     assert!(text.contains("100") && text.contains("200"), "{text}");
     let filtered = flux_run(&[
@@ -113,7 +113,7 @@ fn vlan_view_and_filter() {
         "+pairing=off",
         "+window=all",
     ]);
-    assert!(filtered.status.success());
+    common::assert_success(&filtered, "+vlan=100");
     let ftxt = String::from_utf8_lossy(&filtered.stdout);
     assert!(ftxt.contains("counted 1"), "{ftxt}");
     assert!(ftxt.contains("1 of 2 (50.0%)"), "{ftxt}");
@@ -126,7 +126,7 @@ fn vlan_view_and_filter() {
         "+pairing=off",
         "+window=all",
     ]);
-    assert!(wrong_vlan.status.success());
+    common::assert_success(&wrong_vlan, "wrong vlan");
     let wrong = String::from_utf8_lossy(&wrong_vlan.stdout);
     assert!(
         wrong.contains("0 of 2 (0.0%)") || wrong.contains("counted 0"),
@@ -141,7 +141,7 @@ fn vlan_view_and_filter() {
         "+pairing=off",
         "+window=all",
     ]);
-    assert!(vlan200.status.success());
+    common::assert_success(&vlan200, "+vlan=200");
     let v200 = String::from_utf8_lossy(&vlan200.stdout);
     assert!(v200.contains("counted 1"), "{v200}");
 }
@@ -159,7 +159,7 @@ fn dup_fixture_iface_names_distinct() {
         "+pairing=off",
         "+window=all",
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "duplicate replay");
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("br0") && text.contains("v0"), "{text}");
 }

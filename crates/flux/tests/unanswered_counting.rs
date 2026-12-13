@@ -12,7 +12,7 @@ fn replay(pcap: &Path, extra: &[&str]) -> String {
         .args(&args)
         .output()
         .expect("flux");
-    assert!(out.status.success());
+    common::assert_success(&out, &format!("replay {}", pcap.display()));
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 

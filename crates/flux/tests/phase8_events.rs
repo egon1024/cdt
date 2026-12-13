@@ -50,11 +50,7 @@ fn events_stdout_suppresses_tables() {
         "+views=src,qtype",
         "+events",
     ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    common::assert_success(&out, "flux watch +events");
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(!stdout.contains("==="), "tables leaked: {stdout}");
     let lines = ndjson_lines(&out.stdout);
@@ -76,7 +72,7 @@ fn events_equals_and_dash_match_bare_events() {
     ]);
     for flag in ["+events=", "+events=-"] {
         let out = flux(&["watch", "-r", pcap.to_str().unwrap(), "+views=src", flag]);
-        assert!(out.status.success());
+        common::assert_success(&out, "flux watch +events");
         assert_eq!(
             json_lines_excluding_complete(&out.stdout),
             json_lines_excluding_complete(&base.stdout),
@@ -119,7 +115,7 @@ fn snapshot_order_view_then_summary_shared_seq() {
         "+views=src,qtype",
         "+events",
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "flux watch +events");
     let raw: Vec<Value> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
@@ -158,7 +154,7 @@ fn replay_default_one_snapshot_large_pcap() {
         "+views=src",
         "+events",
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "flux watch +events");
     let lines = ndjson_lines(&out.stdout);
     let summaries = lines.iter().filter(|v| v["event"] == "summary").count();
     assert_eq!(summaries, 1, "expected one snapshot on replay default");
@@ -178,7 +174,7 @@ fn replay_interval_produces_series() {
         "+events",
         "+events-interval=1000s",
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "flux watch +events");
     let summaries: Vec<_> = ndjson_lines(&out.stdout)
         .into_iter()
         .filter(|v| v["event"] == "summary")
@@ -204,17 +200,9 @@ fn replay_events_deterministic() {
         "+events-interval=1000s",
     ];
     let a = flux(&args);
-    assert!(
-        a.status.success(),
-        "first replay failed: {}",
-        String::from_utf8_lossy(&a.stderr)
-    );
+    common::assert_success(&a, "first replay");
     let b = flux(&args);
-    assert!(
-        b.status.success(),
-        "second replay failed: {}",
-        String::from_utf8_lossy(&b.stderr)
-    );
+    common::assert_success(&b, "second replay");
     assert_eq!(
         json_lines_excluding_complete(&a.stdout),
         json_lines_excluding_complete(&b.stdout)
@@ -241,7 +229,8 @@ fn view_rows_match_batch_tables() {
         "+limit=5",
         "+events",
     ]);
-    assert!(batch.status.success() && events.status.success());
+    common::assert_success(&batch, "batch tables");
+    common::assert_success(&events, "+events");
     let batch_out = String::from_utf8_lossy(&batch.stdout);
     let view_line = ndjson_lines(&events.stdout)
         .into_iter()
@@ -276,7 +265,7 @@ fn events_file_beside_tables() {
         "+views=src",
         &path_arg,
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "flux watch +events");
     assert!(String::from_utf8_lossy(&out.stdout).contains("==="));
     let file = std::fs::read_to_string(&ndjson_path).unwrap();
     assert!(file.contains("\"event\":\"complete\""));
@@ -311,7 +300,7 @@ fn events_route_through_sink_file_impl() {
         "+views=src",
         &format!("+events={}", ndjson.display()),
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "flux watch +events");
     let text = std::fs::read_to_string(&ndjson).unwrap();
     assert!(text.contains(r#""event":"view""#) || text.contains(r#""event": "view""#));
     assert!(text.contains(r#""event":"summary""#) || text.contains(r#""event": "summary""#));

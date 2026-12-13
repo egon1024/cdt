@@ -29,7 +29,7 @@ fn replay_time(pcap: &Path) -> Duration {
         ])
         .output()
         .expect("flux");
-    assert!(out.status.success());
+    common::assert_success(&out, &format!("replay {}", pcap.display()));
     start.elapsed()
 }
 

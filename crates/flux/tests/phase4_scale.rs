@@ -25,11 +25,7 @@ fn port_5353_fixture_counted() {
         "+port=53,5353",
         "+views=src",
     ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    common::assert_success(&out, "port5353 replay");
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("counted"), "{text}");
 }
@@ -47,7 +43,7 @@ fn flow_threads_four_matches_single_totals() {
     common::regenerate_fixtures(dir.path());
     let pcap = dir.path().join("udp-basic.pcap");
     let base = flux_run(&["watch", "-r", pcap.to_str().unwrap(), "+views=src"]);
-    assert!(base.status.success());
+    common::assert_success(&base, "single flow thread");
     let scaled = flux_run(&[
         "watch",
         "-r",
@@ -55,11 +51,7 @@ fn flow_threads_four_matches_single_totals() {
         "+flow-threads=4",
         "+views=src",
     ]);
-    assert!(
-        scaled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&scaled.stderr)
-    );
+    common::assert_success(&scaled, "+flow-threads=4");
     let b = extract_counted(&String::from_utf8_lossy(&base.stdout));
     let s = extract_counted(&String::from_utf8_lossy(&scaled.stdout));
     assert_eq!(b, s, "base={b} scaled={s}");
@@ -84,7 +76,8 @@ fn worker_resize_preserves_totals() {
         "+workers=2",
         "+views=src",
     ]);
-    assert!(once.status.success() && resized.status.success());
+    common::assert_success(&once, "+workers=1");
+    common::assert_success(&resized, "+workers=2");
     assert_eq!(
         extract_counted(&String::from_utf8_lossy(&once.stdout)),
         extract_counted(&String::from_utf8_lossy(&resized.stdout))
@@ -105,7 +98,7 @@ fn overload_shrink_shows_effective_window() {
         "+overload=shrink",
         "+views=src",
     ]);
-    assert!(out.status.success());
+    common::assert_success(&out, "+overload=shrink");
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
         text.contains("effective") || text.contains("overload"),
@@ -128,11 +121,7 @@ fn overload_policies_emit_markers() {
             &format!("+overload={pol}"),
             "+views=src",
         ]);
-        assert!(
-            out.status.success(),
-            "{pol}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        common::assert_success(&out, &format!("+overload={pol}"));
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(
             text.contains("overload") || text.contains('~') || text.contains("refused"),

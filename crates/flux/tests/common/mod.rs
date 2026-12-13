@@ -16,6 +16,17 @@ pub fn regenerate_fixtures(dir: &Path) {
     });
 }
 
+/// Fail with the exit status (including any terminating signal) and stderr of a `flux` run.
+#[allow(dead_code)]
+pub fn assert_success(out: &std::process::Output, what: &str) {
+    assert!(
+        out.status.success(),
+        "{what}: flux {}\nstderr:\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 fn in_process_fixtures_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))

@@ -50,7 +50,7 @@ fn large_fixture_recompute_timing() {
         .output()
         .unwrap();
     let elapsed = t0.elapsed();
-    assert!(out.status.success());
+    common::assert_success(&out, "filtered replay");
     eprintln!("large.pcap replay filter elapsed: {:?}", elapsed);
     assert!(elapsed.as_secs() < 120);
 }
@@ -140,7 +140,7 @@ fn preset_malformed_and_filter_header() {
         ])
         .output()
         .unwrap();
-    assert!(out.status.success());
+    common::assert_success(&out, "filtered replay");
     let s = String::from_utf8_lossy(&out.stdout);
     assert!(s.contains("filter "));
 }
@@ -163,7 +163,7 @@ fn g2_filter_file_header_and_narrowing() {
         ])
         .output()
         .unwrap();
-    assert!(out.status.success());
+    common::assert_success(&out, "filtered replay");
     let s = String::from_utf8_lossy(&out.stdout);
     assert!(s.contains("filter-file=ptr-only.yaml"), "{s}");
     assert!(s.contains("counted 0 in window"), "{s}");
