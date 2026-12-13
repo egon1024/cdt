@@ -1096,10 +1096,7 @@ mod header_title_tests {
     #[test]
     fn header_title_counts_multiple_interfaces() {
         let listeners: Vec<_> = (0..5).map(|i| spec(&format!("eth{i}"))).collect();
-        assert_eq!(
-            live_interface_title_for_header(&listeners),
-            "interfaces: 5"
-        );
+        assert_eq!(live_interface_title_for_header(&listeners), "interfaces: 5");
     }
 
     #[test]

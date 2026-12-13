@@ -4,7 +4,8 @@ use crate::watch_options_help::{WATCH_FEATURES_GUIDE, WATCH_OPTIONS_HELP};
 
 const FLUX_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/flux-long-about.txt");
 const FLUX_WATCH_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/watch-long-about.txt");
-const FLUX_VALIDATE_LONG_ABOUT: &str = include_str!("../../../docs/flux/man/validate-long-about.txt");
+const FLUX_VALIDATE_LONG_ABOUT: &str =
+    include_str!("../../../docs/flux/man/validate-long-about.txt");
 
 #[cfg(target_os = "linux")]
 const FLUX_LONG_VERSION: &str = concat!(

@@ -36,10 +36,7 @@ fn run_watch_command(args: WatchArgs) -> Result<(), CliError> {
         ));
     }
     let options = FluxOptions::parse(&args.options)?;
-    let want_tui = live_watch_wants_tui(
-        &options,
-        std::io::stdout().is_terminal(),
-    );
+    let want_tui = live_watch_wants_tui(&options, std::io::stdout().is_terminal());
     run_watch(
         args.interfaces,
         args.read_file.as_deref(),

@@ -119,13 +119,7 @@ pub fn run_watch(
         if want_tui {
             return run_live_tui(source, options, listeners, session_notices, &mut events);
         }
-        live_batch::run_live_batch(
-            source,
-            options,
-            listeners,
-            session_notices,
-            &mut events,
-        )
+        live_batch::run_live_batch(source, options, listeners, session_notices, &mut events)
     }
 
     #[cfg(not(target_os = "linux"))]

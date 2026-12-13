@@ -261,8 +261,10 @@ mod tests {
 
     #[test]
     fn lists_only_configured_enrichment_paths() {
-        let mut options = FluxOptions::default();
-        options.asn_db = Some(std::path::PathBuf::from("/tmp/asn.mmdb"));
+        let options = FluxOptions {
+            asn_db: Some(std::path::PathBuf::from("/tmp/asn.mmdb")),
+            ..Default::default()
+        };
         let pipeline = LivePipeline::new(&options, Default::default(), &[]);
         let lines = format_config_lines(&options, &[], "lo", None, None, &pipeline);
         assert!(lines.iter().any(|l| l.contains("asn-db /tmp/asn.mmdb")));

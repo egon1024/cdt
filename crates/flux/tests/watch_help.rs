@@ -36,7 +36,9 @@ fn watch_long_help_has_grouped_headings() {
     assert!(help.contains("+events"));
     assert!(help.contains("+events-interval"));
     assert!(
-        !help.lines().any(|l| l.trim_start().starts_with("+noevents")),
+        !help
+            .lines()
+            .any(|l| l.trim_start().starts_with("+noevents")),
         "must not document +noevents as an option"
     );
 }
@@ -94,7 +96,8 @@ fn man_pages_generate_flux() {
     assert!(watch.contains(".SH CAPTURE AND LISTENERS"));
     assert!(watch.contains(".SH EVENT SNAPSHOTS"));
     assert!(watch.contains(".SH SEE ALSO"));
-    let validate = std::fs::read_to_string(out_dir.join("flux-validate.1")).expect("flux-validate.1");
+    let validate =
+        std::fs::read_to_string(out_dir.join("flux-validate.1")).expect("flux-validate.1");
     assert!(validate.contains("saved flux filter YAML"));
     assert!(validate.contains(".SH SEE ALSO"));
 }
