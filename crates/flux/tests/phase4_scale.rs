@@ -128,7 +128,11 @@ fn overload_policies_emit_markers() {
             &format!("+overload={pol}"),
             "+views=src",
         ]);
-        assert!(out.status.success(), "{pol}");
+        assert!(
+            out.status.success(),
+            "{pol}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(
             text.contains("overload") || text.contains('~') || text.contains("refused"),

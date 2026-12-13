@@ -129,7 +129,7 @@ pub fn replay_file_scaled(
         }
 
         account_memory(&mut mem, &workers, &agg);
-        apply_shrink_overload(&mut agg, &mut overload, options, &mem, &mem_budget);
+        apply_shrink_overload(&mut agg, &mut overload, options, &mut mem, &mem_budget);
 
         if let Some(ref mut sched) = boundary {
             for boundary_ts in sched.on_packet(pkt.timestamp_secs) {
@@ -482,7 +482,7 @@ fn apply_shrink_overload(
     agg: &mut Aggregator,
     overload: &mut OverloadState,
     options: &FluxOptions,
-    mem: &MemoryCounters,
+    mem: &mut MemoryCounters,
     budget: &MemoryBudget,
 ) {
     if !budget.is_over(mem.total()) {
@@ -491,10 +491,20 @@ fn apply_shrink_overload(
     if overload.policy == OverloadPolicy::Compact {
         overload.mark_active();
         overload.compact_blocks_refilter = true;
-        overload.compacted_slices = overload.compacted_slices.saturating_add(1);
-        let ids: Vec<_> = agg.slices.keys().copied().collect();
-        if let Some(oldest) = ids.into_iter().min_by_key(|id| id.0) {
+        let record_size = std::mem::size_of::<crate::parse::ObservationRecord>();
+        while budget.is_over(mem.total()) {
+            let oldest = agg
+                .slices
+                .iter()
+                .filter(|(_, s)| !s.records.is_empty())
+                .min_by_key(|(id, _)| id.0)
+                .map(|(id, _)| *id);
+            let Some(oldest) = oldest else {
+                break;
+            };
+            overload.compacted_slices = overload.compacted_slices.saturating_add(1);
             agg.clear_slice_records(oldest);
+            mem.record_bytes = agg.record_count().saturating_mul(record_size);
         }
         return;
     }
