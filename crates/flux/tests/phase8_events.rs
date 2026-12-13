@@ -204,16 +204,21 @@ fn replay_events_deterministic() {
         "+events-interval=1000s",
     ];
     let a = flux(&args);
+    assert!(
+        a.status.success(),
+        "first replay failed: {}",
+        String::from_utf8_lossy(&a.stderr)
+    );
     let b = flux(&args);
-    assert!(a.status.success() && b.status.success());
-    let strip_complete = |stdout: &[u8]| {
-        String::from_utf8_lossy(stdout)
-            .lines()
-            .filter(|l| !l.contains("\"event\":\"complete\""))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    assert_eq!(strip_complete(&a.stdout), strip_complete(&b.stdout));
+    assert!(
+        b.status.success(),
+        "second replay failed: {}",
+        String::from_utf8_lossy(&b.stderr)
+    );
+    assert_eq!(
+        json_lines_excluding_complete(&a.stdout),
+        json_lines_excluding_complete(&b.stdout)
+    );
 }
 
 #[test]

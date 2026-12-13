@@ -46,6 +46,7 @@ clippy:
 	$(CARGO) clippy $(CLIPPY_FLAGS)
 
 unit:
+	$(CARGO) build -p flux --bin flux --example make-fixtures
 	$(CARGO) test --workspace
 
 build:

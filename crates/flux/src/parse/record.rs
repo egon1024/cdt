@@ -294,8 +294,15 @@ fn record_type_code(t: RecordType) -> u16 {
 }
 
 fn hash_qname(name: &str) -> u64 {
-    use std::hash::Hasher;
-    let mut h = ahash::AHasher::default();
+    use std::hash::{BuildHasher, Hasher};
+    // Fixed keys: per-process random keys made replay counts differ between runs.
+    static QNAME_HASH: ahash::RandomState = ahash::RandomState::with_seeds(
+        0x517c_c1b7_2722_0a95,
+        0x6a09_e667_f3bc_c908,
+        0xbb67_ae85_84ca_a73b,
+        0x3c6e_f372_fe94_f82b,
+    );
+    let mut h = QNAME_HASH.build_hasher();
     let mut buf = [0u8; 64];
     for chunk in name.as_bytes().chunks(buf.len()) {
         let lower = &mut buf[..chunk.len()];

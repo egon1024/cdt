@@ -19,6 +19,9 @@ use super::ingest::{drain_flow_timeouts, new_flow_stage, worker_busy_percent};
 use super::replay::ReplayOutcome;
 use super::stats::{StatusBar, StatusLine, WatchInput};
 
+/// Stable flow-bucket routing for file replay (live capture uses a per-run random seed).
+const REPLAY_HASH_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
+
 pub fn replay_file_scaled(
     path: &str,
     options: &FluxOptions,
@@ -40,7 +43,7 @@ pub fn replay_file_scaled(
         eval_ctx,
     );
 
-    let hash_seed: u64 = rand::random();
+    let hash_seed = REPLAY_HASH_SEED;
     let mut overload = OverloadState::new(options.overload_policy);
     overload.sample_every = 4;
     let mem_budget = MemoryBudget::from_limit(options.memory_limit_bytes());
