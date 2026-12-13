@@ -2,39 +2,14 @@
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Regenerate deterministic pcaps under `dir`. Serialized across processes so
-/// parallel `cargo test` binaries do not nest `cargo run` and fail the build.
+/// parallel tests do not spike CPU/memory by writing the large fixture at once.
 pub fn regenerate_fixtures(dir: &Path) {
     let _lock = MakeFixturesLock::acquire();
-    if let Some(bin) = make_fixtures_binary() {
-        let status = Command::new(bin).arg(dir).status().expect("make-fixtures");
-        assert!(
-            status.success(),
-            "make-fixtures failed for {}",
-            dir.display()
-        );
-        return;
-    }
-    let status = Command::new(env!("CARGO"))
-        .args([
-            "run",
-            "-q",
-            "-p",
-            "flux",
-            "--example",
-            "make-fixtures",
-            "--",
-        ])
-        .arg(dir)
-        .status()
-        .expect("make-fixtures spawn");
-    assert!(
-        status.success(),
-        "make-fixtures failed for {}",
-        dir.display()
-    );
+    flux::fixtures::write_all(dir).unwrap_or_else(|e| {
+        panic!("make-fixtures failed for {}: {e}", dir.display());
+    });
 }
 
 fn lock_file_path() -> PathBuf {
@@ -77,22 +52,4 @@ impl Drop for MakeFixturesLock {
             libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
         }
     }
-}
-
-fn make_fixtures_binary() -> Option<PathBuf> {
-    if let Some(bin) = option_env!("CARGO_BIN_EXE_make-fixtures") {
-        let p = PathBuf::from(bin);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    let flux = PathBuf::from(env!("CARGO_BIN_EXE_flux"));
-    let parent = flux.parent()?;
-    for name in ["make-fixtures", "make-fixtures.exe"] {
-        let candidate = parent.join("examples").join(name);
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-    None
 }

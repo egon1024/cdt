@@ -78,7 +78,11 @@ fn replay_window_15s_pairing_off_matches_steady_qps() {
         "+rate=window",
         "+views=src",
     ]);
-    assert!(all.status.success());
+    assert!(
+        all.status.success(),
+        "{}",
+        String::from_utf8_lossy(&all.stderr)
+    );
     let all_text = String::from_utf8_lossy(&all.stdout);
     let row_all = all_text
         .lines()

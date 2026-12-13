@@ -6,6 +6,7 @@ pub mod cli;
 pub mod enrich;
 pub mod events;
 pub mod filter;
+pub mod fixtures;
 pub mod flow;
 pub mod opcode;
 pub mod options;
