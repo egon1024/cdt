@@ -2,14 +2,23 @@
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 /// Regenerate deterministic pcaps under `dir`. Serialized across processes so
 /// parallel tests do not spike CPU/memory by writing the large fixture at once.
 pub fn regenerate_fixtures(dir: &Path) {
-    let _lock = MakeFixturesLock::acquire();
+    let _process = MakeFixturesLock::acquire();
+    let _in_process = in_process_fixtures_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     flux::fixtures::write_all(dir).unwrap_or_else(|e| {
         panic!("make-fixtures failed for {}: {e}", dir.display());
     });
+}
+
+fn in_process_fixtures_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
 }
 
 fn lock_file_path() -> PathBuf {

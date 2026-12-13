@@ -250,10 +250,15 @@ fn attach_edes(resp: &mut Message, pairs: &[(u16, &str)]) {
     resp.set_edns(edns);
 }
 
-fn fix_query_id(wire: Vec<u8>, id: u16) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let mut msg = Message::from_vec(&wire)?;
-    msg.metadata.id = id;
-    Ok(msg.to_vec()?)
+fn fix_query_id(mut wire: Vec<u8>, id: u16) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    // Patch the DNS header ID in place. Re-encoding via `Message::to_vec` after `from_vec` can
+    // panic in hickory's name compressor (label pointers) and is not thread-safe under parallel
+    // tests when multiple encoders run at once.
+    if wire.len() < 2 {
+        return Err("DNS wire too short for query ID".into());
+    }
+    wire[0..2].copy_from_slice(&id.to_be_bytes());
+    Ok(wire)
 }
 
 fn ether_udp_dns_frame_port(
