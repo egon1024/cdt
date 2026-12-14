@@ -86,7 +86,7 @@ pub fn run_live_batch(
                         &options,
                         &agg,
                         &status,
-                        None,
+                        Some(&pipeline.ingest_overload.state),
                         estimated,
                         interval.as_secs_f64().max(0.001),
                         Some(agg.now_sec),
@@ -142,7 +142,7 @@ pub fn run_live_batch(
         flow: pipeline.flow_counters(),
         pairing_enabled: options.pairing,
         elapsed_secs: Some(started.elapsed().as_secs_f32()),
-        overload: None,
+        overload: Some(pipeline.ingest_overload.state.clone()),
         listener_stats: overlap.format_listener_lines(),
         hints: Vec::new(),
         enrichment_misses: snap.counts.enrichment_misses,
@@ -193,7 +193,11 @@ fn live_status(
             interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
         },
         window: options.window.clone(),
-        effective_window_secs: snap.effective_window_secs,
+        effective_window_secs: pipeline
+            .ingest_overload
+            .state
+            .effective_window_secs
+            .or(snap.effective_window_secs),
         filter: agg.filter.header.clone(),
         match_stats: snap.match_stats,
         counted_in_window: snap.total_messages,
@@ -208,7 +212,7 @@ fn live_status(
         flow: pipeline.flow_counters(),
         pairing_enabled: options.pairing,
         elapsed_secs: Some(started.elapsed().as_secs_f32()),
-        overload: None,
+        overload: Some(pipeline.ingest_overload.state.clone()),
         listener_stats: overlap.format_listener_lines(),
         hints: Vec::new(),
         enrichment_misses: snap.counts.enrichment_misses,

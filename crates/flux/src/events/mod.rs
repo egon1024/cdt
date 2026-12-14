@@ -1,4 +1,7 @@
+mod path_safety;
 mod sink;
+
+pub use path_safety::replay_events_same_path;
 
 pub use sink::{FileSink, Sink, StdoutSink};
 

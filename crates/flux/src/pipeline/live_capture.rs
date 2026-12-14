@@ -1,6 +1,7 @@
 //! Multi-interface live capture: socket plan, fused polling, and optional capture threads.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -103,9 +104,20 @@ struct FusedCaptures {
 pub struct LivePacketSource {
     mode: CaptureMode,
     stats: Arc<Mutex<PerListenerLiveStats>>,
-    _workers: Vec<JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+    workers: Vec<JoinHandle<()>>,
     fanout_group_for_iface: HashMap<String, Option<u32>>,
     socket_count: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for LivePacketSource {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        for handle in self.workers.drain(..) {
+            let _ = handle.join();
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -144,6 +156,7 @@ impl LivePacketSource {
         }
         let caps = open_planned_sockets(&plan, options.promisc)?;
         let stats = Arc::new(Mutex::new(PerListenerLiveStats::default()));
+        let stop = Arc::new(AtomicBool::new(false));
         let split = options.uses_split_capture(listeners);
         if split {
             let (tx, rx) = bounded(CAPTURE_QUEUE_DEPTH);
@@ -151,16 +164,18 @@ impl LivePacketSource {
             for cap in caps {
                 let tx = tx.clone();
                 let stats = Arc::clone(&stats);
+                let stop = Arc::clone(&stop);
                 cap.set_nonblocking()?;
                 workers.push(std::thread::spawn(move || {
-                    capture_thread_loop(cap, tx, stats)
+                    capture_thread_loop(stop, cap, tx, stats)
                 }));
             }
             drop(tx);
             Ok(Self {
                 mode: CaptureMode::Split(rx),
                 stats,
-                _workers: workers,
+                stop,
+                workers,
                 fanout_group_for_iface,
                 socket_count,
             })
@@ -171,7 +186,8 @@ impl LivePacketSource {
             Ok(Self {
                 mode: CaptureMode::Fused(FusedCaptures { caps, next: 0 }),
                 stats,
-                _workers: Vec::new(),
+                stop,
+                workers: Vec::new(),
                 fanout_group_for_iface,
                 socket_count,
             })
@@ -248,6 +264,7 @@ impl FusedCaptures {
 
 #[cfg(target_os = "linux")]
 fn capture_thread_loop(
+    stop: Arc<AtomicBool>,
     cap: LiveCapture,
     tx: Sender<RawPacket>,
     stats: Arc<Mutex<PerListenerLiveStats>>,
@@ -255,6 +272,9 @@ fn capture_thread_loop(
     apply_thread_priority(ThreadRole::Capture);
     let iface = cap.iface().to_string();
     loop {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
         match cap.try_recv_packet() {
             Ok(Some(pkt)) => match tx.try_send(pkt) {
                 Ok(()) => {
@@ -263,6 +283,7 @@ fn capture_thread_loop(
                         .unwrap_or_else(|e| e.into_inner())
                         .record_frame(&iface);
                 }
+                Err(crossbeam_channel::TrySendError::Disconnected(_)) => break,
                 Err(_) => {
                     stats
                         .lock()

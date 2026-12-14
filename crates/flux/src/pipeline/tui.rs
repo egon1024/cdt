@@ -567,7 +567,7 @@ pub fn run_live(
                 &options,
                 &agg,
                 &status,
-                None,
+                Some(&pipeline.ingest_overload.state),
                 snap.total_messages,
                 events_interval.as_secs_f64().max(0.001),
                 Some(agg.now_sec),
@@ -603,7 +603,11 @@ fn live_tui_status(
             interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
         },
         window: options.window.clone(),
-        effective_window_secs: snap.effective_window_secs,
+        effective_window_secs: pipeline
+            .ingest_overload
+            .state
+            .effective_window_secs
+            .or(snap.effective_window_secs),
         filter: agg.filter.header.clone(),
         match_stats: snap.match_stats,
         counted_in_window: snap.total_messages,
@@ -618,7 +622,7 @@ fn live_tui_status(
         flow: pipeline.flow_counters(),
         pairing_enabled: options.pairing,
         elapsed_secs: Some(start.elapsed().as_secs_f32()),
-        overload: None,
+        overload: Some(pipeline.ingest_overload.state.clone()),
         listener_stats: overlap.format_listener_lines(),
         hints: Vec::new(),
         enrichment_misses: snap.counts.enrichment_misses,
@@ -646,7 +650,7 @@ fn emit_live_events_snapshot(
             options,
             agg,
             &status,
-            None,
+            Some(&pipeline.ingest_overload.state),
             snap.total_messages,
             interval.as_secs_f64().max(0.001),
             Some(agg.now_sec),
@@ -764,7 +768,11 @@ fn handle_one_event(
                     interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
                 },
                 window: options.window.clone(),
-                effective_window_secs: effective_window_secs(&agg.window),
+                effective_window_secs: pipeline
+                    .ingest_overload
+                    .state
+                    .effective_window_secs
+                    .or(effective_window_secs(&agg.window)),
                 filter: agg.filter.header.clone(),
                 match_stats: agg.match_stats,
                 counted_in_window: agg.total_in_window,
@@ -779,7 +787,7 @@ fn handle_one_event(
                 flow: pipeline.flow_counters(),
                 pairing_enabled: options.pairing,
                 elapsed_secs: Some(start.elapsed().as_secs_f32()),
-                overload: None,
+                overload: Some(pipeline.ingest_overload.state.clone()),
                 listener_stats: overlap.format_listener_lines(),
                 hints: hints.clone(),
                 enrichment_misses: agg.window_totals.enrichment_misses,
@@ -956,7 +964,11 @@ fn draw_live_frame(
             interfaces: listeners.iter().map(|l| l.iface.clone()).collect(),
         },
         window: options.window.clone(),
-        effective_window_secs: effective_window_secs(&agg.window),
+        effective_window_secs: pipeline
+            .ingest_overload
+            .state
+            .effective_window_secs
+            .or(effective_window_secs(&agg.window)),
         filter: agg.filter.header.clone(),
         match_stats: agg.match_stats,
         counted_in_window: total,
@@ -971,7 +983,7 @@ fn draw_live_frame(
         flow: pipeline.flow_counters(),
         pairing_enabled: options.pairing,
         elapsed_secs: Some(start.elapsed().as_secs_f32()),
-        overload: None,
+        overload: Some(pipeline.ingest_overload.state.clone()),
         listener_stats: overlap.format_listener_lines(),
         hints: hints.clone(),
         enrichment_misses: agg.window_totals.enrichment_misses,

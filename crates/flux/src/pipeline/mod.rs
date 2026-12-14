@@ -1,6 +1,7 @@
 #[cfg(all(target_os = "linux", feature = "tui"))]
 mod config_panel;
 mod ingest;
+mod ingest_overload;
 #[cfg(target_os = "linux")]
 mod live_batch;
 #[cfg(target_os = "linux")]
@@ -68,6 +69,13 @@ pub fn run_watch(
                 "flux: rounded +flow-buckets={req} to {}",
                 options.effective_flow_buckets().0
             );
+        }
+        if crate::events::replay_events_same_path(path, &options)
+            .map_err(|e| PipelineError::Config(e.to_string()))?
+        {
+            return Err(PipelineError::Config(format!(
+                "flux watch: -r {path} and +events= must not refer to the same file"
+            )));
         }
         let mut events = crate::events::open_session(&options).map_err(|e| match e {
             crate::events::EventsOpenError::Path { path, detail } => PipelineError::Config(

@@ -119,8 +119,28 @@ impl Aggregator {
             match self.late_policy {
                 LatePolicy::Drop => return,
                 LatePolicy::Correct => {
+                    if let Some(until) = slice.grace_until {
+                        if Instant::now() > until {
+                            return;
+                        }
+                    }
+                    let (counts, stats) = crate::view::build_counts_filtered_with_qname(
+                        std::slice::from_ref(&rec),
+                        &slice.arena,
+                        &self.filter,
+                        &self.eval_ctx,
+                        self.smart_qname_labels,
+                    );
                     slice.records.push(rec);
                     self.stored_records += 1;
+                    self.window_totals.merge_add(&counts);
+                    self.match_stats.matched =
+                        self.match_stats.matched.saturating_add(stats.matched);
+                    self.match_stats.total_observed = self
+                        .match_stats
+                        .total_observed
+                        .saturating_add(stats.total_observed);
+                    self.total_in_window = self.total_in_window.saturating_add(stats.matched);
                     return;
                 }
             }
@@ -337,6 +357,24 @@ mod tests {
             },
             ede_blob: Vec::new(),
         }
+    }
+
+    #[test]
+    fn late_correct_updates_cached_totals() {
+        let filter = build_compiled(Predicate::True, "", QrSelection::Both);
+        let mut agg = Aggregator::new(
+            WindowMode::Seconds(60),
+            Duration::from_secs(3600),
+            LatePolicy::Correct,
+            filter,
+            EvalContext::default(),
+        );
+        agg.ingest(sample_rec(10));
+        agg.tick(12);
+        assert_eq!(agg.total_in_window, 1);
+        agg.ingest(sample_rec(10));
+        assert_eq!(agg.total_in_window, 2);
+        assert_eq!(agg.record_count(), 2);
     }
 
     #[test]

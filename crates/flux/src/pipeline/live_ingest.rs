@@ -10,6 +10,7 @@ use crate::window::Aggregator;
 
 use super::SessionNotices;
 use super::ingest::{ingest_packet, new_flow_stage};
+use super::ingest_overload::IngestOverload;
 
 pub struct LivePipeline {
     pub use_pool: bool,
@@ -18,6 +19,7 @@ pub struct LivePipeline {
     pub workers: ParseWorkerPool,
     pub worker: ParseWorker,
     pub hash_seed: u64,
+    pub ingest_overload: IngestOverload,
     pub session_notices: SessionNotices,
     pub listeners: Vec<ListenerSpec>,
 }
@@ -38,6 +40,7 @@ impl LivePipeline {
             workers: ParseWorkerPool::new(options.workers.max(1), options.queue_policy),
             worker: ParseWorker::default(),
             hash_seed,
+            ingest_overload: IngestOverload::new(options, hash_seed),
             session_notices,
             listeners: listeners.to_vec(),
         }
@@ -64,9 +67,12 @@ impl LivePipeline {
     pub fn process_packet(&mut self, agg: &mut Aggregator, pkt: &RawPacket, options: &FluxOptions) {
         if self.use_pool {
             self.process_packet_pooled(agg, pkt, options);
-        } else {
+        } else if !self.ingest_overload.should_skip_single_packet(pkt) {
             ingest_packet(agg, &mut self.worker, &mut self.flow, pkt, options);
         }
+        self.ingest_overload
+            .account_live(self.use_pool, &self.workers, &self.worker, agg);
+        self.ingest_overload.apply_after_packet(agg, options);
     }
 
     fn process_packet_pooled(
@@ -81,6 +87,9 @@ impl LivePipeline {
             .process_packet(pkt, options.family, &options.dns_ports);
         for (thread, ready) in routed {
             if !options.within_time_bounds(ready.timestamp_secs as f64) {
+                continue;
+            }
+            if self.ingest_overload.should_skip_ready(&ready) {
                 continue;
             }
             let stage = &mut self.flow_pool.stages[thread as usize];
