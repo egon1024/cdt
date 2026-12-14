@@ -1,5 +1,6 @@
 //! Headless live capture: batch tables on stdout (+no-tui), for labs and scripting.
 
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -150,6 +151,7 @@ pub fn run_live_batch(
 
     if !options.events_to_stdout() {
         print!("{body}{}", status.format());
+        let _ = std::io::stdout().flush();
     }
     if let Some(session) = events.as_mut() {
         session
@@ -157,7 +159,7 @@ pub fn run_live_batch(
                 &options,
                 &agg,
                 &status,
-                None,
+                Some(&pipeline.ingest_overload.state),
                 snap.total_messages,
                 interval.as_secs_f64().max(0.001),
                 Some(agg.now_sec),
