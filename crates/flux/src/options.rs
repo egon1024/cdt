@@ -444,6 +444,11 @@ impl FluxOptions {
                 }
                 parse_plus_option(rest, &mut opts, &mut from_file)?;
             } else if !tok.is_empty() {
+                if tok == "-i" || tok == "-r" || tok.starts_with("-i") || tok.starts_with("-r") {
+                    return Err(OptionsError::Unknown(format!(
+                        "{tok} must appear before + options (example: flux watch -i lo +window=10s)"
+                    )));
+                }
                 return Err(OptionsError::Unknown(tok.clone()));
             }
         }
@@ -1328,6 +1333,14 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert_eq!(err, "unknown option: +nobogus");
+    }
+
+    #[test]
+    fn clap_flags_after_plus_options_hint() {
+        let err = FluxOptions::parse(&["+no-tui".into(), "-i".into(), "lo".into()])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("before + options"), "{err}");
     }
 
     #[test]
