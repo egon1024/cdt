@@ -225,39 +225,16 @@ pub fn fanout_available() -> bool {
     fanout_probe_error().is_none()
 }
 
-/// `setsockopt(PACKET_FANOUT, …)` value matching Linux `struct fanout_args` in native endian.
+/// `setsockopt(PACKET_FANOUT, …)` value matching Linux `struct fanout_args`.
+///
+/// The kernel reads a native-endian `u32` as `id` (fanout group) in the low 16 bits
+/// and `type_flags` (mode and flags) in the high 16 bits. This matches
+/// `linux/if_packet.h` on both little- and big-endian hosts.
 fn packet_fanout_setsockopt_arg(group: u32, type_flags: u32) -> u32 {
     let group = u16::try_from(group).expect("per-interface fanout group id must fit in 16 bits");
     let type_flags =
         u16::try_from(type_flags).expect("PACKET_FANOUT type_flags must fit in 16 bits");
-    #[cfg(target_endian = "little")]
-    #[repr(C)]
-    struct FanoutArgsLe {
-        id: u16,
-        type_flags: u16,
-    }
-    #[cfg(target_endian = "big")]
-    #[repr(C)]
-    struct FanoutArgsBe {
-        type_flags: u16,
-        id: u16,
-    }
-    #[cfg(target_endian = "little")]
-    {
-        let args = FanoutArgsLe {
-            id: group,
-            type_flags,
-        };
-        return u32::from_ne_bytes(unsafe { std::mem::transmute(args) });
-    }
-    #[cfg(target_endian = "big")]
-    {
-        let args = FanoutArgsBe {
-            type_flags,
-            id: group,
-        };
-        return u32::from_ne_bytes(unsafe { std::mem::transmute(args) });
-    }
+    u32::from(group) | (u32::from(type_flags) << 16)
 }
 
 fn bind_loopback(fd: RawFd) -> Result<(), io::Error> {
@@ -354,6 +331,32 @@ mod tests {
     fn packet_fanout_setsockopt_arg_lb_group_one() {
         let arg = super::packet_fanout_setsockopt_arg(1, libc::PACKET_FANOUT_LB);
         assert_eq!(arg, 1_u32 | (libc::PACKET_FANOUT_LB << 16));
+    }
+
+    #[test]
+    fn packet_fanout_setsockopt_arg_matches_fanout_args_layout() {
+        let group = 9u16;
+        let type_flags = libc::PACKET_FANOUT_HASH as u16;
+        let arg = super::packet_fanout_setsockopt_arg(u32::from(group), u32::from(type_flags));
+        #[cfg(target_endian = "little")]
+        #[repr(C)]
+        struct FanoutArgs {
+            id: u16,
+            type_flags: u16,
+        }
+        #[cfg(target_endian = "big")]
+        #[repr(C)]
+        struct FanoutArgs {
+            type_flags: u16,
+            id: u16,
+        }
+        let packed = FanoutArgs {
+            id: group,
+            type_flags,
+        };
+        let expect =
+            u32::from_ne_bytes(unsafe { std::mem::transmute::<FanoutArgs, [u8; 4]>(packed) });
+        assert_eq!(arg, expect);
     }
 
     #[test]
