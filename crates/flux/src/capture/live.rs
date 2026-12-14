@@ -83,8 +83,7 @@ impl LiveCapture {
             set_promisc(fd, iface, true)?;
         }
         let fanout_group = if opts.fanout_threads > 1 {
-            // Kernel packs fanout *mode* in low 16 bits and group id in high 16 bits.
-            let fanout = libc::PACKET_FANOUT_HASH | (opts.fanout_group << 16);
+            let fanout = packet_fanout_setsockopt_arg(opts.fanout_group, libc::PACKET_FANOUT_HASH);
             if unsafe {
                 libc::setsockopt(
                     fd,
@@ -203,7 +202,7 @@ pub fn fanout_probe_error() -> Option<String> {
         unsafe { libc::close(fd) };
         return Some(e.to_string());
     }
-    let fanout = libc::PACKET_FANOUT_HASH | (1_u32 << 16);
+    let fanout = packet_fanout_setsockopt_arg(1, libc::PACKET_FANOUT_HASH);
     let ok = unsafe {
         libc::setsockopt(
             fd,
@@ -224,6 +223,41 @@ pub fn fanout_probe_error() -> Option<String> {
 
 pub fn fanout_available() -> bool {
     fanout_probe_error().is_none()
+}
+
+/// `setsockopt(PACKET_FANOUT, …)` value matching Linux `struct fanout_args` in native endian.
+fn packet_fanout_setsockopt_arg(group: u32, type_flags: u32) -> u32 {
+    let group = u16::try_from(group).expect("per-interface fanout group id must fit in 16 bits");
+    let type_flags =
+        u16::try_from(type_flags).expect("PACKET_FANOUT type_flags must fit in 16 bits");
+    #[cfg(target_endian = "little")]
+    #[repr(C)]
+    struct FanoutArgsLe {
+        id: u16,
+        type_flags: u16,
+    }
+    #[cfg(target_endian = "big")]
+    #[repr(C)]
+    struct FanoutArgsBe {
+        type_flags: u16,
+        id: u16,
+    }
+    #[cfg(target_endian = "little")]
+    {
+        let args = FanoutArgsLe {
+            id: group,
+            type_flags,
+        };
+        return u32::from_ne_bytes(unsafe { std::mem::transmute(args) });
+    }
+    #[cfg(target_endian = "big")]
+    {
+        let args = FanoutArgsBe {
+            type_flags,
+            id: group,
+        };
+        return u32::from_ne_bytes(unsafe { std::mem::transmute(args) });
+    }
 }
 
 fn bind_loopback(fd: RawFd) -> Result<(), io::Error> {
@@ -304,6 +338,23 @@ fn attach_dns_bpf(fd: RawFd) -> Result<(), LiveCaptureError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packet_fanout_setsockopt_arg_hash_group_one() {
+        let arg = super::packet_fanout_setsockopt_arg(1, libc::PACKET_FANOUT_HASH);
+        assert_eq!(arg, 1, "hash group 1: id=1 type_flags=0");
+        assert_ne!(
+            arg,
+            1_u32 << 16,
+            "must not use legacy wrong (group << 16) encoding"
+        );
+    }
+
+    #[test]
+    fn packet_fanout_setsockopt_arg_lb_group_one() {
+        let arg = super::packet_fanout_setsockopt_arg(1, libc::PACKET_FANOUT_LB);
+        assert_eq!(arg, 1_u32 | (libc::PACKET_FANOUT_LB << 16));
+    }
 
     #[test]
     fn fanout_parse_threads_request() {
