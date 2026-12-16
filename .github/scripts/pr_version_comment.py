@@ -148,8 +148,10 @@ def emit_workflow_warnings(preview: dict[str, Any]) -> None:
 
 
 def main() -> int:
-    error_code = (__import__("os").environ.get("VERSION_ERROR") or "").strip()
-    raw_json = (__import__("os").environ.get("PREVIEW_JSON") or "").strip()
+    import os
+
+    error_code = (os.environ.get("VERSION_ERROR") or "").strip()
+    raw_json = (os.environ.get("PREVIEW_JSON") or os.environ.get("VERSION_PREVIEW_JSON") or "").strip()
 
     preview: dict[str, Any] | None = None
     if raw_json:
