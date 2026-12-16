@@ -182,6 +182,21 @@ def resolve_current_bundle_version() -> str:
     return sorted(versions, key=lambda v: tuple(int(p) for p in v.split(".")))[-1]
 
 
+def classify_preview_errors(errors: list[str]) -> str:
+    if not errors:
+        return ""
+    lowered = [message.lower() for message in errors]
+    if any("conflicting" in message for message in lowered):
+        return "directive_conflict"
+    if any("invalid semver" in message for message in lowered) or any(
+        ":version" in message for message in errors
+    ):
+        return "invalid_semver"
+    if any("unknown utility" in message for message in lowered):
+        return "unknown_utility"
+    return "version_resolution_failed"
+
+
 def preview_payload(preview: Any) -> dict[str, Any]:
     components: dict[str, Any] = {}
     for name, res in preview.components.items():
@@ -228,9 +243,7 @@ def cmd_preview(args: argparse.Namespace) -> int:
     for message in preview.warnings:
         print(f"::warning::{message}", file=annotation_stream)
 
-    error_code = ""
-    if preview.errors:
-        error_code = "version_resolution_failed"
+    error_code = classify_preview_errors(preview.errors)
 
     if args.format == "github-output" and args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as handle:
