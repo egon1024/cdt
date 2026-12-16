@@ -222,10 +222,11 @@ def cmd_preview(args: argparse.Namespace) -> int:
         crates_root=CRATES_ROOT,
     )
 
+    annotation_stream = sys.stderr
     for message in preview.errors:
-        print(f"::error::{message}")
+        print(f"::error::{message}", file=annotation_stream)
     for message in preview.warnings:
-        print(f"::warning::{message}")
+        print(f"::warning::{message}", file=annotation_stream)
 
     error_code = ""
     if preview.errors:
