@@ -1,3 +1,8 @@
+# Posts/updates the PR version-preview comment via pr-version-comment.sh (trusted base checkout).
+# Resolver: .github/scripts/cdt-versions.py — bundle #cdt:… or #major|minor|patch;
+# utilities #<name>:major|minor|patch|:alpha|:beta|:stable|:version <semver>|:skip.
+# See docs/release-notes/README.md for relevancy, channel defaults, and warnings.
+
 name: Version preview
 
 on:
@@ -117,6 +122,7 @@ jobs:
           BUNDLE_BUMP_LEVEL: ${{ steps.version.outputs.bump_level }}
           BUNDLE_BUMP_SOURCE: ${{ steps.version.outputs.bump_source }}
           COMPONENT_VERSIONS: ${{ steps.version.outputs.component_versions }}
+          PREVIEW_JSON: ${{ steps.version.outputs.preview_json }}
           CURRENT_VERSION: ${{ steps.version.outputs.current_version }}
           NEXT_VERSION: ${{ steps.version.outputs.next_version }}
           BUMP_LEVEL: ${{ steps.version.outputs.bump_level }}

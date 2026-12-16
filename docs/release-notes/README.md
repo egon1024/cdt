@@ -5,8 +5,9 @@ with **New**, **Changed**, **Removed**, and **Fixed** subsections as needed.
 
 ### File format
 
-- Top-level **`## <version>`** headings (newest first). Use **`## Unreleased`**
-  for work not yet tagged.
+- Top-level **`## <version>`** headings (newest first). Versions MAY include
+  Semver prerelease identifiers (for example **`## 1.0.0-alpha.1`** or
+  **`## 1.0.0-beta.2`**). Use **`## Unreleased`** for work not yet tagged.
 - Under each version, optional **`### New`**, **`### Changed`**, **`### Removed`**,
   and **`### Fixed`** sections with bullet lists.
 - Describe **operator-visible** behavior (commands, flags, outcomes), not
@@ -44,11 +45,42 @@ python3 .github/scripts/cdt-versions.py release-notes \
 While features are in flight, add bullets under **`## Unreleased`** in each
 affected utility file.
 
-**Semver on merge:** the merged PR description can override automatic patch bumps.
-Use a line such as **`#delve:major`** (or `#delve:minor` / `#delve:patch`) so release
-automation bumps the utility accordingly — for example **`#delve:major`** on delve
-**0.1.1** yields **1.0.0**. The CDT bundle version still follows `#cdt:…` or the
-default bundle bump unless you set `#major` / `#minor` / `#patch` for the bundle.
+**Semver on merge:** version preview and release automation share one resolver
+(`.github/scripts/cdt-versions.py`). The merged PR description can set bundle and
+utility versions with one directive per line:
+
+| Form | Effect |
+|------|--------|
+| `#cdt:major` / `#cdt:minor` / `#cdt:patch` | Bundle bump level (at most one bundle directive per PR) |
+| `#major` / `#minor` / `#patch` | Shorthand for the bundle |
+| `#<utility>:major` / `:minor` / `:patch` | Explicit core bump for that utility |
+| `#<utility>:alpha` / `:beta` / `:stable` | Prerelease channel transitions |
+| `#<utility>:version <semver>` | Exact utility version (cannot mix with other `#<utility>:*` lines) |
+| `#<utility>:skip` | Keep utility version unchanged (preview warns if code relevancy says otherwise) |
+
+**Relevancy** is not limited to `crates/<utility>/`: changes under shared path
+dependencies (for example `crates/dns-core/`) count toward utilities that depend on
+them. Changes under **`crates/cdt/`** alone do not bump utilities.
+
+**Defaults when relevant and no utility directive:**
+
+| Current utility version | Next version (default) |
+|-------------------------|-------------------------|
+| Stable `M.m.p` | `M.(m+1).0` (**minor** on core — not an automatic patch) |
+| `M.m.p-alpha.N` | Same core, `alpha.(N+1)` |
+| `M.m.p-beta.N` | Same core, `beta.(N+1)` |
+
+The bundle default bump on merge remains **minor** when `#cdt` is omitted. Use
+**`#cdt:patch`** for bundle-only patch iterations while utilities move through
+prerelease channels.
+
+**BREAKING (behaviour change):** utilities on a stable core no longer receive an
+implicit **patch** when relevant code changes; they receive an implicit **minor**
+unless you set `#<utility>:skip` or an explicit bump/`#<utility>:version`.
+
+Pull requests receive a version-preview comment with **Current**, **After merge**,
+and **Source** columns, plus **Warnings** (for example channel regression,
+`#skip` with relevancy, or bundle bump without utility movement).
 
 During **release preparation**, `bump-cdt-versions.sh` (invoked from
 `.github/workflows/release.yml`) bumps manifest and crate versions, then

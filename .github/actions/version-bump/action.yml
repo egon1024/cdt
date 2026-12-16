@@ -31,6 +31,9 @@ outputs:
   component_versions:
     description: JSON map of utility name to version after merge
     value: ${{ steps.bump.outputs.component_versions }}
+  preview_json:
+    description: Full version preview payload (bundle, per-component current/after/source, warnings, errors)
+    value: ${{ steps.bump.outputs.preview_json }}
   bump_level:
     description: Bundle bump level — major, minor, or patch
     value: ${{ steps.bump.outputs.bump_level }}
