@@ -74,7 +74,8 @@ jobs:
             .github/scripts/release-asset-names.sh \
             .github/scripts/release-arch-build-needed.sh \
             .github/scripts/merge-release-sha256sums.sh \
-            .github/scripts/cdt-versions.py
+            .github/scripts/cdt-versions.py \
+            .github/scripts/cdt_version_resolve.py
           chmod +x .github/scripts/*.sh
 
       - name: Verify tag exists
