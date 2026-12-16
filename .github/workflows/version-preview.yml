@@ -77,6 +77,15 @@ jobs:
           } > changed-files.txt
           echo "count=$(wc -l < changed-files.txt | tr -d ' ')" >> "$GITHUB_OUTPUT"
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies for version scripts
+        # cdt-versions.py uses packaging for component semver; tomli for Python <3.11.
+        run: pip install tomli packaging
+
       - name: Compute next version
         id: version
         env:

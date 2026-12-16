@@ -29,6 +29,7 @@ help:
 	@echo "  make verify-release-artifacts  Verify build outputs and SHA256SUMS"
 
 script-test:
+	python3 -m unittest discover -s .github/scripts -p 'cdt_versions*.py'
 	bash .github/scripts/check_release_assets_complete_test.sh
 	bash .github/scripts/release_arch_build_needed_test.sh
 
