@@ -2,10 +2,10 @@
 # component crate versions, create a GitHub Release tagged cdt-vX.Y.Z, and build assets.
 #
 # First release: bundle 0.0.0 + default minor bump → 0.1.0.
-# PR directives:
+# PR directives (computed by .github/scripts/cdt-versions.py):
 #   - Bundle: #cdt:minor or shorthand #minor (default: minor)
-#   - Utility: #delve:patch, #delve:minor, etc.
-# Utilities with changes under crates/<utility>/ auto-receive a patch bump.
+#   - Utility: #delve:major|minor|patch, :alpha|:beta|:stable, :version <semver>, :skip
+# Utility bumps use dependency closure relevancy and channel-aware defaults (see docs/release-notes/README.md).
 #
 # prepare: version bump + chore/release PR (waits for CI before merge)
 # publish: GitHub release creation (also runs after manual chore/release merges)
@@ -60,7 +60,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install tomli
+        run: pip install tomli packaging
 
       - name: Detect unpublished manifest version
         id: pending
@@ -253,7 +253,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install tomli
+        run: pip install tomli packaging
 
       - name: Resolve publish version
         id: version

@@ -68,6 +68,7 @@ class ReleaseNotesMarkdownTests(unittest.TestCase):
             manifest,
             ["crates/delve/src/lib.rs"],
             {"delve": "major"},
+            crates_root=cdt_versions.CRATES_ROOT,
         )
         self.assertEqual(versions["delve"], "1.0.0")
 
