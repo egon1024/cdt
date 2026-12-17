@@ -37,4 +37,10 @@ bash "${ROOT}/release-arch-build-needed.sh" 1.2.3 arm64 0 \
   || fail "empty release should allow build"
 grep -qx 'skip_build=false' "$out" || fail "expected skip_build=false"
 
+: >"$out"
+export RELEASE_ARCH_BUILD_MOCK_EXISTING=""
+bash "${ROOT}/release-arch-build-needed.sh" 0.6.0 arm64 0 \
+  || fail "pre-arm64 release should skip arm64"
+grep -qx 'skip_build=true' "$out" || fail "expected skip_build=true for 0.6.0 arm64"
+
 echo "release-arch-build-needed tests passed"

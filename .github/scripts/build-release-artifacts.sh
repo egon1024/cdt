@@ -54,12 +54,17 @@ for bin in "${BINARIES[@]}"; do
   strip "packaging/staging/usr/bin/${bin}"
 done
 
-echo "Generating man pages..."
-rm -rf packaging/man
-cargo run -q -p man-pages --release -- packaging/man
-for page in packaging/man/*.1; do
-  gzip -9 -c "$page" >"packaging/staging/usr/share/man/man1/$(basename "$page").gz"
-done
+# Tags before 0.7.0 predate the man-pages crate; backfill builds them with these scripts.
+if [[ -f crates/man-pages/Cargo.toml ]]; then
+  echo "Generating man pages..."
+  rm -rf packaging/man
+  cargo run -q -p man-pages --release -- packaging/man
+  for page in packaging/man/*.1; do
+    gzip -9 -c "$page" >"packaging/staging/usr/share/man/man1/$(basename "$page").gz"
+  done
+else
+  echo "No man-pages crate in this tree; skipping man page generation"
+fi
 
 TARBALL_PROD="${OUT_DIR}/cdt-${VERSION}-${ARCH}.tar.gz"
 TARBALL_DBG="${OUT_DIR}/cdt-${VERSION}-${ARCH}-debug.tar.gz"

@@ -12,19 +12,30 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
 try:
     import tomllib
 except ModuleNotFoundError:
     import tomli as tomllib  # type: ignore[no-redef]
 
+from cdt_version_resolve import (
+    bump_bundle_semver,
+    compute_component_versions,
+    parse_directives as parse_directives_extended,
+    resolve_preview,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
+CRATES_ROOT = ROOT / "crates"
 MANIFEST_PATH = ROOT / "cdt-manifest.toml"
 ROOT_CARGO = ROOT / "Cargo.toml"
 RELEASE_NOTES_DIR = ROOT / "docs" / "release-notes"
 
 VERSION_HEADING_RE = re.compile(
-    r"^##\s+(?P<label>Unreleased|\d+\.\d+\.\d+)(?:\s+\([^)]*\))?\s*$",
+    r"^##\s+(?P<label>Unreleased|\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?)(?:\s+\([^)]*\))?\s*$",
     re.MULTILINE,
 )
 UNRELEASED_HEADING_RE = re.compile(
@@ -90,54 +101,15 @@ def set_manifest_component_version(
     path.write_text(new_text, encoding="utf-8")
 
 
-def bump_semver(version: str, level: str) -> str:
-    major, minor, patch = (int(part) for part in version.split("."))
-    if level == "major":
-        return f"{major + 1}.0.0"
-    if level == "minor":
-        return f"{major}.{minor + 1}.0"
-    if level == "patch":
-        return f"{major}.{minor}.{patch + 1}"
-    raise ValueError(f"invalid bump level: {level}")
-
-
 def parse_directives(pr_body: str) -> dict[str, str]:
-    directives: dict[str, str] = {}
-    for raw_line in pr_body.splitlines():
-        line = raw_line.strip()
-        match = re.fullmatch(r"#(?P<target>[a-z0-9-]+):(?P<level>major|minor|patch)", line, re.I)
-        if match:
-            directives[match.group("target").lower()] = match.group("level").lower()
-            continue
-        match = re.fullmatch(r"#(?P<level>major|minor|patch)", line, re.I)
-        if match:
-            directives["cdt"] = match.group("level").lower()
-    return directives
-
-
-def component_changed(component: Component, changed_files: list[str]) -> bool:
-    prefix = f"crates/{component.crate}/"
-    for path in changed_files:
-        if path.startswith(prefix):
-            return True
-    return False
-
-
-def compute_component_versions(
-    manifest: dict[str, Any],
-    changed_files: list[str],
-    directives: dict[str, str],
-) -> dict[str, str]:
+    """Legacy map of target → major|minor|patch for tests and narrow callers."""
+    parsed = parse_directives_extended(pr_body)
     result: dict[str, str] = {}
-    for entry in manifest.get("components", []):
-        component = Component.from_dict(entry)
-        current = component.version
-        if component.name in directives:
-            result[component.name] = bump_semver(current, directives[component.name])
-        elif component_changed(component, changed_files):
-            result[component.name] = bump_semver(current, "patch")
-        else:
-            result[component.name] = current
+    if parsed.bundle_level:
+        result["cdt"] = parsed.bundle_level
+    for name, utility in parsed.utilities.items():
+        if utility.bump_level:
+            result[name] = utility.bump_level
     return result
 
 
@@ -210,52 +182,90 @@ def resolve_current_bundle_version() -> str:
     return sorted(versions, key=lambda v: tuple(int(p) for p in v.split(".")))[-1]
 
 
+def classify_preview_errors(errors: list[str]) -> str:
+    if not errors:
+        return ""
+    lowered = [message.lower() for message in errors]
+    if any("conflicting" in message for message in lowered):
+        return "directive_conflict"
+    if any("invalid semver" in message for message in lowered) or any(
+        ":version" in message for message in errors
+    ):
+        return "invalid_semver"
+    if any("unknown utility" in message for message in lowered):
+        return "unknown_utility"
+    return "version_resolution_failed"
+
+
+def preview_payload(preview: Any) -> dict[str, Any]:
+    components: dict[str, Any] = {}
+    for name, res in preview.components.items():
+        components[name] = {
+            "current": res.current,
+            "after": res.after,
+            "source": res.source,
+            "warnings": res.warnings,
+            "errors": res.errors,
+        }
+    return {
+        "current_bundle_version": preview.current_bundle_version,
+        "next_bundle_version": preview.next_bundle_version,
+        "bundle_bump_level": preview.bundle_bump_level,
+        "bundle_bump_source": preview.bundle_bump_source,
+        "component_versions": preview.component_versions,
+        "components": components,
+        "warnings": preview.warnings,
+        "errors": preview.errors,
+    }
+
+
 def cmd_preview(args: argparse.Namespace) -> int:
     current = resolve_current_bundle_version()
-    directives = parse_directives(args.pr_body or "")
-
-    bundle_levels = {level for target, level in directives.items() if target == "cdt"}
-    if len(bundle_levels) > 1:
-        print("::error::Conflicting bundle semver directives (#cdt:... or #major/#minor/#patch)")
-        if args.format == "github-output" and args.github_output:
-            with open(args.github_output, "a", encoding="utf-8") as handle:
-                handle.write("error=conflicting_bundle_directives\n")
-        return 1
-
-    bundle_level = directives.get("cdt", args.default_bump)
-    next_bundle = bump_semver(current, bundle_level)
     changed_files = [
         line.strip() for line in (args.changed_files or "").splitlines() if line.strip()
     ]
     manifest = load_manifest()
-    component_versions = compute_component_versions(manifest, changed_files, directives)
+    default_bump = args.default_bump
+    if default_bump not in ("major", "minor", "patch"):
+        default_bump = "minor"
+    preview = resolve_preview(
+        manifest=manifest,
+        changed_files=changed_files,
+        pr_body=args.pr_body or "",
+        current_bundle_version=current,
+        default_bundle_bump=default_bump,  # type: ignore[arg-type]
+        crates_root=CRATES_ROOT,
+    )
+
+    annotation_stream = sys.stderr
+    for message in preview.errors:
+        print(f"::error::{message}", file=annotation_stream)
+    for message in preview.warnings:
+        print(f"::warning::{message}", file=annotation_stream)
+
+    error_code = classify_preview_errors(preview.errors)
 
     if args.format == "github-output" and args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as handle:
-            handle.write("error=\n")
-            handle.write(f"current_bundle_version={current}\n")
-            handle.write(f"next_bundle_version={next_bundle}\n")
-            handle.write(f"bundle_bump_level={bundle_level}\n")
-            source = "explicit" if "cdt" in directives else "implicit"
-            handle.write(f"bundle_bump_source={source}\n")
+            handle.write(f"error={error_code}\n")
+            handle.write(f"current_bundle_version={preview.current_bundle_version}\n")
+            handle.write(f"next_bundle_version={preview.next_bundle_version}\n")
+            handle.write(f"bundle_bump_level={preview.bundle_bump_level}\n")
+            handle.write(f"bundle_bump_source={preview.bundle_bump_source}\n")
             handle.write(
                 "component_versions="
-                + json.dumps(component_versions, separators=(",", ":"))
+                + json.dumps(preview.component_versions, separators=(",", ":"))
+                + "\n"
+            )
+            handle.write(
+                "preview_json="
+                + json.dumps(preview_payload(preview), separators=(",", ":"))
                 + "\n"
             )
     else:
-        print(
-            json.dumps(
-                {
-                    "current_bundle_version": current,
-                    "next_bundle_version": next_bundle,
-                    "bundle_bump_level": bundle_level,
-                    "component_versions": component_versions,
-                },
-                indent=2,
-            )
-        )
-    return 0
+        print(json.dumps(preview_payload(preview), indent=2))
+
+    return 1 if preview.errors else 0
 
 
 def cmd_apply(args: argparse.Namespace) -> int:

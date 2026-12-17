@@ -13,6 +13,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=release-asset-names.sh
 source "${ROOT}/release-asset-names.sh"
 
+if [[ "${ARCH}" == arm64 ]] && ! release_has_arm64 "${VERSION}"; then
+  echo "${RELEASE_TAG} predates arm64 releases (< ${RELEASE_ARM64_MIN_VERSION}); skipping build."
+  echo "skip_build=true" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+  exit 0
+fi
+
 if [[ "${RELEASE_ARCH_BUILD_MOCK:-}" == "1" ]]; then
   existing="${RELEASE_ARCH_BUILD_MOCK_EXISTING-}"
 else

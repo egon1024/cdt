@@ -9,12 +9,13 @@ CHANGED_FILES="${CHANGED_FILES:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
+preview_status=0
 python3 "${ROOT_DIR}/.github/scripts/cdt-versions.py" preview \
   --pr-body "$PR_BODY" \
   --default-bump "$DEFAULT_BUMP" \
   --changed-files "$CHANGED_FILES" \
   --format github-output \
-  --github-output "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+  --github-output "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}" || preview_status=$?
 
 # Legacy output names used by existing workflows.
 if grep -q '^current_bundle_version=' "${GITHUB_OUTPUT}"; then
@@ -29,3 +30,5 @@ if grep -q '^current_bundle_version=' "${GITHUB_OUTPUT}"; then
     echo "bump_source=${source}"
   } >>"${GITHUB_OUTPUT}"
 fi
+
+exit "${preview_status}"

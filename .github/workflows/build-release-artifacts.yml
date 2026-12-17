@@ -74,7 +74,8 @@ jobs:
             .github/scripts/release-asset-names.sh \
             .github/scripts/release-arch-build-needed.sh \
             .github/scripts/merge-release-sha256sums.sh \
-            .github/scripts/cdt-versions.py
+            .github/scripts/cdt-versions.py \
+            .github/scripts/cdt_version_resolve.py
           chmod +x .github/scripts/*.sh
 
       - name: Verify tag exists
@@ -144,6 +145,8 @@ jobs:
     name: Merge SHA256SUMS
     needs: build
     runs-on: ubuntu-latest
+    outputs:
+      has_arm64: ${{ steps.arches.outputs.has_arm64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -154,8 +157,21 @@ jobs:
         run: |
           set -euo pipefail
           git fetch origin main --depth=1
-          git checkout origin/main -- .github/scripts/merge-release-sha256sums.sh
+          git checkout origin/main -- \
+            .github/scripts/merge-release-sha256sums.sh \
+            .github/scripts/release-asset-names.sh
           chmod +x .github/scripts/merge-release-sha256sums.sh
+
+      - name: Detect release architectures
+        id: arches
+        run: |
+          set -euo pipefail
+          source .github/scripts/release-asset-names.sh
+          if release_has_arm64 "${RELEASE_VERSION}"; then
+            echo "has_arm64=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "has_arm64=false" >>"$GITHUB_OUTPUT"
+          fi
 
       - name: Build merged SHA256SUMS
         env:
@@ -192,9 +208,11 @@ jobs:
       RELEASE_TAG: cdt-v${{ inputs.version }}
     steps:
       - name: Checkout (for gh)
+        if: matrix.arch != 'arm64' || needs.merge-sha256sums.outputs.has_arm64 == 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Download production .deb from release
+        if: matrix.arch != 'arm64' || needs.merge-sha256sums.outputs.has_arm64 == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -204,6 +222,7 @@ jobs:
             -D /tmp/deb-test
 
       - name: Install and verify
+        if: matrix.arch != 'arm64' || needs.merge-sha256sums.outputs.has_arm64 == 'true'
         run: |
           set -euo pipefail
           deb="/tmp/deb-test/${{ matrix.deb_pattern }}"
@@ -233,9 +252,11 @@ jobs:
       RELEASE_TAG: cdt-v${{ inputs.version }}
     steps:
       - name: Install tooling
+        if: matrix.arch != 'arm64' || needs.merge-sha256sums.outputs.has_arm64 == 'true'
         run: dnf install -y gh tar
 
       - name: Download production .rpm from release
+        if: matrix.arch != 'arm64' || needs.merge-sha256sums.outputs.has_arm64 == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -246,6 +267,7 @@ jobs:
             -D /tmp/rpm-test
 
       - name: Install and verify
+        if: matrix.arch != 'arm64' || needs.merge-sha256sums.outputs.has_arm64 == 'true'
         run: |
           set -euo pipefail
           rpm -ivh "/tmp/rpm-test/${{ matrix.rpm_pattern }}"
