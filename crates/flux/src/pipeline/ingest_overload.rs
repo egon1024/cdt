@@ -43,18 +43,18 @@ impl IngestOverload {
             self.state.refuse_record();
             return true;
         }
-        if self.state.policy != OverloadPolicy::Sample {
-            return false;
-        }
-        let key = FlowKey::from_endpoints(
-            17,
-            &ready.decoded.src_ip[..ready.decoded.src_ip_len as usize],
-            ready.decoded.src_port,
-            &ready.decoded.dst_ip[..ready.decoded.dst_ip_len as usize],
-            ready.decoded.dst_port,
-        );
-        let bucket = hash_to_bucket(self.hash_seed, &key, 65536);
-        !self.state.should_admit_sample(u64::from(bucket))
+        self.state.policy == OverloadPolicy::Sample
+            && !self.state.should_admit_sample({
+                let key = FlowKey::from_endpoints(
+                    17,
+                    &ready.decoded.src_ip[..ready.decoded.src_ip_len as usize],
+                    ready.decoded.src_port,
+                    &ready.decoded.dst_ip[..ready.decoded.dst_ip_len as usize],
+                    ready.decoded.dst_port,
+                );
+                let bucket = hash_to_bucket(self.hash_seed, &key, 65536);
+                u64::from(bucket)
+            })
     }
 
     pub fn account_live(

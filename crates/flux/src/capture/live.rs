@@ -203,16 +203,15 @@ pub fn fanout_probe_error() -> Option<String> {
         return Some(e.to_string());
     }
     let fanout = packet_fanout_setsockopt_arg(1, libc::PACKET_FANOUT_HASH);
-    let ok = unsafe {
+    if unsafe {
         libc::setsockopt(
             fd,
             libc::SOL_PACKET,
             libc::PACKET_FANOUT,
             &fanout as *const _ as *const libc::c_void,
             std::mem::size_of::<u32>() as u32,
-        ) == 0
-    };
-    if !ok {
+        ) != 0
+    } {
         let err = io::Error::last_os_error();
         unsafe { libc::close(fd) };
         return Some(err.to_string());
