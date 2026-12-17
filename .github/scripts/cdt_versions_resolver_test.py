@@ -156,6 +156,48 @@ class ResolverDirectiveTests(unittest.TestCase):
         )
         self.assertTrue(preview.errors)
 
+    def test_major_and_alpha_compose_on_stable(self) -> None:
+        preview = resolve.resolve_preview(
+            manifest=DELVE_MANIFEST,
+            changed_files=["crates/delve/src/lib.rs"],
+            pr_body="#delve:major\n#delve:alpha",
+            current_bundle_version="0.9.0",
+            crates_root=CRATES,
+        )
+        self.assertEqual(preview.component_versions["delve"], "2.0.0-alpha.1")
+        self.assertEqual(preview.components["delve"].source, "explicit")
+
+    def test_minor_and_beta_compose(self) -> None:
+        preview = resolve.resolve_preview(
+            manifest=DELVE_MANIFEST,
+            changed_files=["crates/delve/src/lib.rs"],
+            pr_body="#delve:minor\n#delve:beta",
+            current_bundle_version="0.9.0",
+            crates_root=CRATES,
+        )
+        self.assertEqual(preview.component_versions["delve"], "1.1.0-beta.1")
+
+    def test_major_and_stable_graduates_prerelease(self) -> None:
+        manifest = {
+            "bundle": {"version": "0.9.0"},
+            "components": [
+                {
+                    "name": "flux",
+                    "crate": "flux",
+                    "binary": "flux",
+                    "version": "1.0.0-alpha.5",
+                }
+            ],
+        }
+        preview = resolve.resolve_preview(
+            manifest=manifest,
+            changed_files=["crates/flux/src/lib.rs"],
+            pr_body="#flux:major\n#flux:stable",
+            current_bundle_version="0.9.0",
+            crates_root=CRATES,
+        )
+        self.assertEqual(preview.component_versions["flux"], "2.0.0")
+
 
 class ReleaseNotesPrereleaseTests(unittest.TestCase):
     def test_promote_prerelease_heading(self) -> None:

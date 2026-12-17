@@ -55,6 +55,7 @@ utility versions with one directive per line:
 | `#major` / `#minor` / `#patch` | Shorthand for the bundle |
 | `#<utility>:major` / `:minor` / `:patch` | Explicit core bump for that utility |
 | `#<utility>:alpha` / `:beta` / `:stable` | Prerelease channel transitions |
+| `#<utility>:<bump>` and `#<utility>:<channel>` on separate lines | Compose: bump the stable core, then start that channel at `.1` (for example `#delve:major` + `#delve:alpha` → `2.0.0-alpha.1` from `1.1.0`) |
 | `#<utility>:version <semver>` | Exact utility version (cannot mix with other `#<utility>:*` lines) |
 | `#<utility>:skip` | Keep utility version unchanged (preview warns if code relevancy says otherwise) |
 
