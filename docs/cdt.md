@@ -49,7 +49,7 @@ sudo dpkg -i "cdt_X.Y.Z_arm64.deb" || sudo apt-get -f install -y
 cdt version
 ```
 
-Tarballs unpack `bin/cdt`, `bin/delve`, and bundled docs; add `bin` to your
+Tarballs unpack `bin/cdt`, `bin/delve`, `bin/flux`, and bundled docs; add `bin` to your
 `PATH` or copy the binaries into a directory already on `PATH`.
 
 ## Local development on arm64
@@ -71,5 +71,7 @@ optional local packaging commands.
 ## Related utilities
 
 - [delve](delve.md) — delegation-path tracer (`delve` binary)
+- [flux](flux.md) — live DNS traffic observer (`flux` binary)
 - [delve release notes](release-notes/delve.md) — operator-facing changes
+- [flux release notes](release-notes/flux.md) — operator-facing changes
 - [Release notes index](release-notes/README.md) — all utility changelogs

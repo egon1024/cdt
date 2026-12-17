@@ -11,3 +11,10 @@ crate = "delve"
 binary = "delve"
 version = "1.0.0"
 description = "DNS delegation-path tracer"
+
+[[components]]
+name = "flux"
+crate = "flux"
+binary = "flux"
+version = "0.1.0"
+description = "Live DNS traffic observer"

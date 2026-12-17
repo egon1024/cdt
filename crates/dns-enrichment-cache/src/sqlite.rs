@@ -7,8 +7,10 @@ use rusqlite::{Connection, params};
 
 use crate::error::{EnrichmentCacheError, Result};
 use crate::profile::ProbeProfile;
+use crate::snapshots::{AsnSnapshot, GeoSnapshot, MmdbProfile};
 
 pub const DEFAULT_ICMP_TTL_SECONDS: u32 = 15 * 60;
+pub const DEFAULT_ASN_GEO_TTL_SECONDS: u32 = 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IcmpCacheStats {
@@ -18,6 +20,7 @@ pub struct IcmpCacheStats {
 pub struct SqliteEnrichmentCache {
     conn: Mutex<Connection>,
     icmp_ttl_seconds: u32,
+    asn_geo_ttl_seconds: u32,
 }
 
 impl SqliteEnrichmentCache {
@@ -36,7 +39,12 @@ impl SqliteEnrichmentCache {
         Ok(Self {
             conn: Mutex::new(conn),
             icmp_ttl_seconds,
+            asn_geo_ttl_seconds: DEFAULT_ASN_GEO_TTL_SECONDS,
         })
+    }
+
+    pub fn asn_geo_ttl_seconds(&self) -> u32 {
+        self.asn_geo_ttl_seconds
     }
 
     pub fn icmp_ttl_seconds(&self) -> u32 {
@@ -115,6 +123,116 @@ impl SqliteEnrichmentCache {
             .execute("DELETE FROM icmp_cache", [])
             .map_err(|error| EnrichmentCacheError::Database(error.to_string()))?;
         Ok(deleted)
+    }
+
+    pub fn get_asn(&self, ip: IpAddr, profile: &MmdbProfile, now_unix: i64) -> Option<AsnSnapshot> {
+        self.get_json_row("asn_cache", ip, &profile.profile_hash(), now_unix)
+    }
+
+    pub fn put_asn(
+        &self,
+        ip: IpAddr,
+        profile: &MmdbProfile,
+        snapshot: &AsnSnapshot,
+        now_unix: i64,
+    ) -> Result<()> {
+        self.put_json_row(
+            "asn_cache",
+            ip,
+            &profile.profile_hash(),
+            snapshot,
+            now_unix,
+            self.asn_geo_ttl_seconds,
+        )
+    }
+
+    pub fn get_geo(&self, ip: IpAddr, profile: &MmdbProfile, now_unix: i64) -> Option<GeoSnapshot> {
+        self.get_json_row("geo_cache", ip, &profile.profile_hash(), now_unix)
+    }
+
+    pub fn put_geo(
+        &self,
+        ip: IpAddr,
+        profile: &MmdbProfile,
+        snapshot: &GeoSnapshot,
+        now_unix: i64,
+    ) -> Result<()> {
+        self.put_json_row(
+            "geo_cache",
+            ip,
+            &profile.profile_hash(),
+            snapshot,
+            now_unix,
+            self.asn_geo_ttl_seconds,
+        )
+    }
+
+    pub fn asn_stats(&self) -> Result<usize> {
+        let guard = self.conn.lock().expect("sqlite lock");
+        let entries = guard
+            .query_row("SELECT COUNT(*) FROM asn_cache", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .map_err(|error| EnrichmentCacheError::Database(error.to_string()))?
+            as usize;
+        Ok(entries)
+    }
+
+    fn get_json_row<T: serde::de::DeserializeOwned>(
+        &self,
+        table: &str,
+        ip: IpAddr,
+        profile_hash: &str,
+        now_unix: i64,
+    ) -> Option<T> {
+        let guard = self.conn.lock().expect("sqlite lock");
+        let sql = format!(
+            "SELECT snapshot_json, expires_at FROM {table}
+             WHERE ip = ?1 AND profile_hash = ?2 LIMIT 1"
+        );
+        let mut stmt = guard.prepare(&sql).ok()?;
+        let row = stmt.query_row(params![ip.to_string(), profile_hash], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        });
+        match row {
+            Ok((snapshot_json, expires_at)) if expires_at > now_unix => {
+                serde_json::from_str(&snapshot_json).ok()
+            }
+            Ok(_) | Err(_) => None,
+        }
+    }
+
+    fn put_json_row<T: serde::Serialize>(
+        &self,
+        table: &str,
+        ip: IpAddr,
+        profile_hash: &str,
+        snapshot: &T,
+        now_unix: i64,
+        ttl_seconds: u32,
+    ) -> Result<()> {
+        let guard = self.conn.lock().expect("sqlite lock");
+        let snapshot_json = serde_json::to_string(snapshot)
+            .map_err(|error| EnrichmentCacheError::Serialization(error.to_string()))?;
+        let expires_at = now_unix + i64::from(ttl_seconds);
+        let sql = format!(
+            "INSERT OR REPLACE INTO {table}
+             (ip, profile_hash, snapshot_json, written_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)"
+        );
+        guard
+            .execute(
+                &sql,
+                params![
+                    ip.to_string(),
+                    profile_hash,
+                    snapshot_json,
+                    now_unix,
+                    expires_at
+                ],
+            )
+            .map_err(|error| EnrichmentCacheError::Database(error.to_string()))?;
+        Ok(())
     }
 
     pub fn icmp_stats(&self) -> Result<IcmpCacheStats> {
@@ -239,6 +357,37 @@ mod tests {
             cache.get_icmp(ip, &profile_b, now).as_ref(),
             Some(&snapshot_b)
         );
+    }
+
+    #[test]
+    fn asn_geo_round_trip() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("enrichment.sqlite");
+        let cache = SqliteEnrichmentCache::open(&path).expect("open");
+        let ip = IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8));
+        let profile = MmdbProfile {
+            kind: "asn".into(),
+            build_epoch: 1_700_000_000,
+        };
+        let now = now_unix();
+        let asn = AsnSnapshot {
+            asn: 15_108,
+            organization: "Google LLC".into(),
+        };
+        cache.put_asn(ip, &profile, &asn, now).expect("put asn");
+        assert_eq!(cache.get_asn(ip, &profile, now).as_ref(), Some(&asn));
+
+        let geo_profile = MmdbProfile {
+            kind: "geo".into(),
+            build_epoch: 1_700_000_001,
+        };
+        let geo = GeoSnapshot {
+            country: Some("US".into()),
+            city: Some("Mountain View".into()),
+        };
+        cache.put_geo(ip, &geo_profile, &geo, now).expect("put geo");
+        assert_eq!(cache.get_geo(ip, &geo_profile, now).as_ref(), Some(&geo));
+        assert_eq!(cache.asn_stats().expect("stats"), 1);
     }
 
     #[test]

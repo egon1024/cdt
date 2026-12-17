@@ -1,0 +1,115 @@
+DETAILED OPTIONS REFERENCE
+============================
+
+Each entry lists the syntax, default when omitted, and what it changes.
+
+
+Capture and listeners
+  -i IFACE[,IFACE…]
+      Live capture. IFACE may be eth0:threads=N for PACKET_FANOUT on Linux.
+      Default: all up interfaces except +exclude-iface globs.
+  -r FILE
+      Replay pcap/pcapng; FILE may be - for stdin. Implies +window=all unless
+      you set +window= explicitly.
+  +exclude-iface=GLOB
+      Repeatable. Exclude interface names from the default -i set (docker*, veth*, …).
+  +promisc
+      Request promiscuous mode on live listeners (useful on physical taps).
+  +port=53,5353
+      UDP/TCP ports treated as DNS (default 53).
+  +family=auto|v4|v6|both
+      Which IP families to decode (default auto). -4 and -6 are aliases.
+  +flow-threads=N, +flow-buckets=N, +max-flow-threads=N
+      Shard flow tracking across threads for high QPS mirrors.
+
+
+Window and timing
+  +window=30s|all|DURATION
+      Rolling retention for slices. Live default 30s; replay default all.
+  +late-grace=DURATION
+      Wait after sealing a slice before applying +late= policy (default 250ms).
+  +late=correct|drop
+      Whether straggler records adjust sealed slices or are discarded.
+  +start=SECS, +end=SECS
+      Replay-only unix bounds on capture timestamps.
+
+
+Views and terminal output
+  +views=LIST
+      Comma-separated view names (src, qtype, 2–9, rcode, ede, latency-*, ASN/geo, group:map).
+      Default src,qtype,2.
+  +limit=N
+      Max data rows per view table (default 50).
+  +key-cap=N
+      Stop admitting new keys; roll excess into an "other" row (default 50).
+  +rate=window|tick
+      Rate column: count÷effective window, or delta since last refresh/snapshot.
+  +sort=count|rate
+      Row ordering in tables (default count).
+  +tui-hz=N
+      Live TUI refresh rate in Hz (default 1).
+  +no-tui
+      Live capture prints batch tables instead of ratatui (also used with +events stdout).
+
+
+Events (default off; no +noevents on flux)
+  +events, +events=, +events=-
+      Write NDJSON snapshots to stdout; disables TUI and batch tables on live capture.
+  +events=PATH
+      Append snapshots to PATH; terminal tables/TUI unchanged when stdout is a TTY.
+  +events-interval=DURATION
+      Wall interval live (default 1s). Replay: final snapshot only unless set.
+
+
+Filters and presets
+  +preset=NAME, +filter=NAME, +filter-file=PATH
+      Named built-in or saved YAML filters under XDG config.
+  +tld-list=PATH
+      Override embedded TLD list for preset logic.
+  +qr=query|response|both
+      Which message directions contribute to counts.
+  +initiator=, +responder=, +src=, +dst=
+      Endpoint predicates (IP, CIDR, or name resolved at startup).
+  +field=value, +no<field>
+      Observation predicates (AND across flags, OR in comma lists). Examples:
+      +qname=suffix:.example +rcode=3 +latency>100ms
+
+
+Enrichment
+  +asn-db=PATH, +geo-db=PATH, +mmdb-driver=auto|maxmind|ipinfo-lite
+  +enrich-cache=on|off, +enrich-miss-default=TEXT, +enrich-show-unknown
+  +ede-show-no-ede
+  +cidr-map=name:path, +csv-map=name:path
+
+
+Pipeline tuning and overload
+  +workers=N
+      Parse worker threads (default 1). Raise on busy mirrors when CPU allows.
+  +queue=block|drop
+      When workers are full, block capture threads or drop queued work.
+  +mem=LIMIT
+      Approximate memory budget (default ~512MiB). Triggers +overload= when exceeded.
+  +overload=shrink|drop|sample|compact
+      Policy when over +mem= (default shrink).
+  +defrag=on|off
+      Reassemble UDP fragments before DNS decode.
+  +tcp=off|simple|full
+      TCP DNS framing mode for port 53/5353 streams.
+  +pairing=on|off
+      Match queries to responses for latency views (default off).
+  +pair-timeout=DUR
+      Maximum time to wait for a response when pairing.
+  +pair-max=N
+      Cap outstanding pairs per flow shard.
+  +dedup
+      Enable cross-listener fingerprint deduplication.
+  +dedup-window=DUR
+      Time window for dedup fingerprints (e.g. 5ms).
+
+
+Examples
+  flux watch -r capture.pcap +views=src,qtype
+  flux watch -r capture.pcap +events | jq -c .event
+  sudo flux watch -i eth0 +events=/tmp/flux.ndjson
+  sudo flux watch -i eth0,lo +pairing=on +views=latency-src +qr=both
+  flux watch -r capture.pcap +preset=errors +rate=tick +sort=rate

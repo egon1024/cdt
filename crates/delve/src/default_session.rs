@@ -22,6 +22,15 @@ pub fn stale_delve_session_warning(env_value: &str) -> String {
     )
 }
 
+/// Serializes tests that set or clear [`DELVE_SESSION_ENV`] (process-global).
+#[cfg(test)]
+pub(crate) fn test_env_session_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .expect("DELVE_SESSION test lock")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,6 +45,7 @@ mod tests {
 
     #[test]
     fn env_session_trimmed_and_empty_ignored() {
+        let _guard = test_env_session_lock();
         unsafe {
             std::env::set_var(DELVE_SESSION_ENV, "  01JTRIMMED  ");
         }

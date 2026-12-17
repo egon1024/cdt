@@ -1,0 +1,60 @@
+[package]
+name = "flux"
+description = "Live DNS traffic observer"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "flux"
+path = "src/lib.rs"
+
+[[bin]]
+name = "flux"
+path = "src/main.rs"
+
+[[example]]
+name = "make-fixtures"
+path = "examples/make-fixtures.rs"
+
+[[example]]
+name = "flux-bench"
+path = "examples/flux-bench.rs"
+
+[dependencies]
+clap.workspace = true
+crossterm = "0.28"
+crossbeam-channel.workspace = true
+dns-core = { path = "../dns-core" }
+hickory-proto.workspace = true
+mimalloc.workspace = true
+pcap-file.workspace = true
+etherparse.workspace = true
+ahash.workspace = true
+rand = { workspace = true }
+ratatui = "0.29"
+thiserror.workspace = true
+time.workspace = true
+regex = "1.11"
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml = { workspace = true }
+ipnet = "2.10"
+maxminddb = "0.33.0"
+lru = "0.19.2"
+dns-enrichment-cache = { path = "../dns-enrichment-cache" }
+directories.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[features]
+default = ["tui"]
+tui = []
+
+[dev-dependencies]
+libc = "0.2"
+mmdb-writer = "0.1.0"
+ipnet = "2.10"
+tempfile = "3.14"
