@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "cdt"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "clap",
  "serde",
@@ -430,7 +430,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "delve"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "clap",
  "crossterm",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "dns-cache"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "dns-core",
  "rusqlite",
@@ -519,7 +519,7 @@ dependencies = [
 
 [[package]]
 name = "dns-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "hickory-proto",
  "serde",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "dns-enrichment-cache"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "directories",
  "dns-resolve",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "dns-resolve"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "dns-cache",
  "dns-core",
@@ -647,7 +647,7 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "flux"
-version = "0.1.0"
+version = "1.0.0-alpha.1"
 dependencies = [
  "ahash",
  "clap",
