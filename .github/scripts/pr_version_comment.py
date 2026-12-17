@@ -112,7 +112,8 @@ def render_success_body(preview: dict[str, Any]) -> str:
         "",
         "- Bundle: `#cdt:major|minor|patch` or shorthand `#major` / `#minor` / `#patch` (default: **minor**)",
         "- Utility: `#<name>:major|minor|patch`, `#<name>:alpha|beta|stable`, "
-        "`#<name>:version <semver>`, `#<name>:skip`",
+        "`#<name>:version <semver>`, `#<name>:skip` "
+        "(bump + channel lines on the same utility compose, e.g. `#delve:major` + `#delve:alpha`)",
         "- Relevancy follows path-dependency closure from each utility crate (not `crates/cdt/` alone)",
         "",
     ]

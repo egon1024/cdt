@@ -77,10 +77,22 @@ jobs:
         run: |
           set -euo pipefail
           base="${{ github.event.pull_request.base.sha }}"
-          {
-            git diff --name-only "${base}...HEAD" || true
-          } > changed-files.txt
-          echo "count=$(wc -l < changed-files.txt | tr -d ' ')" >> "$GITHUB_OUTPUT"
+          if [[ -z "${base}" ]]; then
+            : > changed-files.txt
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            echo "::notice::No PR base SHA; skipping path relevancy for version preview"
+            exit 0
+          fi
+          # Head checkout uses fetch-depth: 1, so the base commit is not in the
+          # object database until we fetch it explicitly. Two-dot diff avoids
+          # "no merge base" when both sides are shallow single commits.
+          git fetch --no-tags --depth=1 origin "${base}"
+          git diff --name-only "${base}" HEAD > changed-files.txt
+          count="$(wc -l < changed-files.txt | tr -d ' ')"
+          echo "count=${count}" >> "$GITHUB_OUTPUT"
+          if [[ "${count}" -eq 0 ]]; then
+            echo "::warning::Version preview found zero changed paths between base and HEAD; utility relevancy defaults will not apply"
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5

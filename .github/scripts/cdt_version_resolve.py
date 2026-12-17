@@ -296,6 +296,31 @@ def _apply_channel_directive(
     return format_component_version(major, minor, patch, "beta", 1)
 
 
+def _bump_stable_core(major: int, minor: int, patch: int, level: BumpLevel) -> tuple[int, int, int]:
+    """Apply major/minor/patch to the stable core triple, ignoring any prerelease tag."""
+    if level == "major":
+        return major + 1, 0, 0
+    if level == "minor":
+        return major, minor + 1, 0
+    return major, minor, patch + 1
+
+
+def _apply_bump_level_and_channel(
+    major: int,
+    minor: int,
+    patch: int,
+    level: BumpLevel,
+    channel_directive: Literal["alpha", "beta", "stable"],
+) -> str:
+    """Compose `#utility:<bump>` with `#utility:<channel>` on the same pull request."""
+    bumped_major, bumped_minor, bumped_patch = _bump_stable_core(major, minor, patch, level)
+    if channel_directive == "stable":
+        return format_component_version(bumped_major, bumped_minor, bumped_patch)
+    if channel_directive == "alpha":
+        return format_component_version(bumped_major, bumped_minor, bumped_patch, "alpha", 1)
+    return format_component_version(bumped_major, bumped_minor, bumped_patch, "beta", 1)
+
+
 def _apply_bump_level(
     major: int,
     minor: int,
@@ -363,6 +388,16 @@ def resolve_component_version(
     except ValueError as exc:
         errors.append(str(exc))
         return ComponentResolution(current, current, "unchanged", warnings, errors)
+
+    if directives.bump_level is not None and directives.channel is not None:
+        after = _apply_bump_level_and_channel(
+            major,
+            minor,
+            patch,
+            directives.bump_level,
+            directives.channel,
+        )
+        return ComponentResolution(current, after, "explicit", warnings, errors)
 
     if directives.bump_level is not None:
         after = _apply_bump_level(
