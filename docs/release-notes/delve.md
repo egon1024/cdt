@@ -6,6 +6,8 @@ For the full guide, see [docs/delve.md](../delve.md).
 
 ## Unreleased
 
+## 1.1.0
+
 ## 1.0.0
 
 ### New

@@ -6,6 +6,8 @@ For the full guide, see [docs/flux.md](../flux.md).
 
 ## Unreleased
 
+## 1.0.0-alpha.1
+
 ### New
 
 - **`flux watch`** — live DNS observer with rolling-window top-N views (sources, qtypes, qname levels, EDE, latency, enrichment dimensions) on Linux, plus pcap replay on any host.
@@ -16,3 +18,4 @@ For the full guide, see [docs/flux.md](../flux.md).
 - **`+rate=window|tick`** and TUI **`R`** — switch rate column between window-average and tick QPS.
 - **Enrichment** — ASN/geo via MMDB (MaxMind and IPinfo Lite drivers), CIDR/CSV maps, shared enrichment cache writes.
 - **Multi-listener live capture** — all selected interfaces and fanout threads feed one pipeline.
+
