@@ -594,6 +594,7 @@ fn modal_scroll_line_count(
                     c.iface,
                     c.fanout_group,
                     c.status.effective_window_secs,
+                    agg.filter.header.qr,
                     pipeline,
                 )
                 .len()
@@ -753,6 +754,7 @@ pub fn render_modal(
                 iface,
                 fanout_group,
                 status.effective_window_secs,
+                status.filter.qr,
                 pipeline,
             ),
         ),

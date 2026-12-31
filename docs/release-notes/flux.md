@@ -6,6 +6,10 @@ For the full guide, see [docs/flux.md](../flux.md).
 
 ## Unreleased
 
+### Fixed
+
+- Config now shows the effective `qr` selection used by Stats and filtering, including default query and automatic response selections.
+
 ## 1.0.0-alpha.1
 
 ### New

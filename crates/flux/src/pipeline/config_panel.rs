@@ -2,6 +2,7 @@
 
 use super::live_ingest::LivePipeline;
 use crate::capture::ListenerSpec;
+use crate::filter::QrSelection;
 use crate::options::{AddressFamily, EventsMode, FluxOptions, WindowMode};
 
 pub fn format_config_lines(
@@ -10,6 +11,7 @@ pub fn format_config_lines(
     attached_iface: &str,
     fanout_group: Option<u32>,
     effective_window_secs: Option<u64>,
+    effective_qr: QrSelection,
     pipeline: &LivePipeline,
 ) -> Vec<String> {
     let mut out = vec!["== Interfaces ==".into()];
@@ -119,9 +121,12 @@ pub fn format_config_lines(
 
     out.push(String::new());
     out.push("== Filters (CLI) ==".into());
-    if let Some(qr) = &options.qr {
-        out.push(format!("  qr {}", qr.as_str()));
-    }
+    let qr_note = match (options.qr, effective_qr) {
+        (Some(_), _) => "",
+        (None, QrSelection::Query) => " (default)",
+        (None, _) => " (automatic)",
+    };
+    out.push(format!("  qr {}{qr_note}", effective_qr.as_str()));
     push_token_list(&mut out, "initiator", &options.initiator);
     push_token_list(&mut out, "responder", &options.responder);
     push_token_list(&mut out, "src", &options.src);
@@ -228,7 +233,15 @@ mod tests {
             capture_threads: 2,
         }];
         let pipeline = LivePipeline::new(&options, Default::default(), &listeners);
-        let lines = format_config_lines(&options, &listeners, "br0", Some(1), None, &pipeline);
+        let lines = format_config_lines(
+            &options,
+            &listeners,
+            "br0",
+            Some(1),
+            None,
+            QrSelection::Query,
+            &pipeline,
+        );
         assert!(
             lines
                 .iter()
@@ -250,7 +263,15 @@ mod tests {
     fn omits_enrichment_section_when_no_databases() {
         let options = FluxOptions::default();
         let pipeline = LivePipeline::new(&options, Default::default(), &[]);
-        let lines = format_config_lines(&options, &[], "lo", None, None, &pipeline);
+        let lines = format_config_lines(
+            &options,
+            &[],
+            "lo",
+            None,
+            None,
+            QrSelection::Query,
+            &pipeline,
+        );
         assert!(
             !lines
                 .iter()
@@ -266,8 +287,124 @@ mod tests {
             ..Default::default()
         };
         let pipeline = LivePipeline::new(&options, Default::default(), &[]);
-        let lines = format_config_lines(&options, &[], "lo", None, None, &pipeline);
+        let lines = format_config_lines(
+            &options,
+            &[],
+            "lo",
+            None,
+            None,
+            QrSelection::Query,
+            &pipeline,
+        );
         assert!(lines.iter().any(|l| l.contains("asn-db /tmp/asn.mmdb")));
         assert!(!lines.iter().any(|l| l.contains("geo-db")));
+    }
+}
+
+#[cfg(test)]
+mod effective_qr_tests {
+    use super::*;
+    use crate::filter::{EvalContext, FilterPredicate, NoopResolver};
+    use crate::options::ViewId;
+    use crate::parse::{DnsName, ObservationRecord, QnameHash, TransportProto};
+
+    fn sample_record(qr: bool) -> ObservationRecord {
+        ObservationRecord {
+            slice_sec: 0,
+            iface: crate::capture::IfaceName::new("eth0"),
+            vlan: None,
+            family: AddressFamily::V4,
+            transport: TransportProto::Udp,
+            src_ip: [0; 16],
+            src_len: 4,
+            dst_ip: [0; 16],
+            dst_len: 4,
+            src_port: 53000,
+            dst_port: 53,
+            wire_len: 64,
+            malformed: false,
+            id: 1,
+            qr,
+            opcode: 0,
+            rcode: 0,
+            flags: Default::default(),
+            qdcount: 1,
+            ancount: 0,
+            nscount: 0,
+            arcount: 0,
+            qname: DnsName::from_display(&"example.com"),
+            qname_hash: QnameHash(1),
+            qtype: 1,
+            qclass: 1,
+            edns: Default::default(),
+            ede_off: 0,
+            ede_len: 0,
+            latency_ms: 0,
+            fragment_count: 1,
+            segment_count: 1,
+            ip_fragmented: false,
+            unanswered: false,
+            tc_retry: false,
+            paired: false,
+            initiator_is_src: true,
+        }
+    }
+
+    #[test]
+    fn config_reports_compiled_selection_and_matches_filter() {
+        for automatic in [false, true] {
+            for requested in [
+                None,
+                Some(QrSelection::Query),
+                Some(QrSelection::Response),
+                Some(QrSelection::Both),
+            ] {
+                let options = FluxOptions {
+                    qr: requested,
+                    batch_views: if automatic {
+                        vec![ViewId::Ede]
+                    } else {
+                        vec![ViewId::Sources]
+                    },
+                    ..Default::default()
+                };
+                let filter = options.compile_filter(&NoopResolver).expect("compile");
+                let expected = requested.unwrap_or(if automatic {
+                    QrSelection::Response
+                } else {
+                    QrSelection::Query
+                });
+                assert_eq!(filter.header.qr, expected);
+                let pipeline = LivePipeline::new(&options, Default::default(), &[]);
+                let lines = format_config_lines(
+                    &options,
+                    &[],
+                    "lo",
+                    None,
+                    None,
+                    filter.header.qr,
+                    &pipeline,
+                );
+                let note = match requested {
+                    Some(_) => "",
+                    None if automatic => " (automatic)",
+                    None => " (default)",
+                };
+                let qr_line = format!("  qr {}{note}", expected.as_str());
+                assert!(lines.contains(&qr_line), "{lines:?}");
+                for response in [false, true] {
+                    let matches =
+                        filter.matches(&sample_record(response), &[], &EvalContext::default());
+                    assert_eq!(
+                        matches,
+                        match expected {
+                            QrSelection::Query => !response,
+                            QrSelection::Response => response,
+                            QrSelection::Both => true,
+                        }
+                    );
+                }
+            }
+        }
     }
 }
