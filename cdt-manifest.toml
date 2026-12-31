@@ -3,7 +3,7 @@
 
 [bundle]
 name = "cdt"
-version = "0.13.0"
+version = "0.13.1"
 
 [[components]]
 name = "delve"
@@ -16,5 +16,5 @@ description = "DNS delegation-path tracer"
 name = "flux"
 crate = "flux"
 binary = "flux"
-version = "1.0.0-alpha.1"
+version = "1.0.0-alpha.2"
 description = "Live DNS traffic observer"
